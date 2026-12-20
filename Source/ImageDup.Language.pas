@@ -57,8 +57,7 @@ end;
 
 function AvailableApplicationLanguages: TArray<TApplicationLanguageInfo>;
 var
-  AppBaseName, AppFolder, FileName, LanguageCode, LanguageDisplayName,
-    SearchMask: string;
+  AppBaseName, AppFolder, FileName, LanguageCode, LanguageDisplayName, SearchMask: string;
   I, J: Integer;
   ModuleHandle: HMODULE;
   SearchRec: TSearchRec;
@@ -78,8 +77,7 @@ var
 
 begin
   SetLength(Result, 0);
-  if not TryLocaleDisplayName(BuiltInApplicationLanguage,
-    LanguageDisplayName) then
+  if not TryLocaleDisplayName(BuiltInApplicationLanguage, LanguageDisplayName) then
     LanguageDisplayName := BuiltInApplicationLanguage;
   AddLanguage(BuiltInApplicationLanguage, LanguageDisplayName);
   AppFolder := ExtractFilePath(ParamStr(0));
@@ -94,11 +92,9 @@ begin
         if SameFileName(FileName, ParamStr(0)) then
           Continue;
         LanguageCode := Copy(ExtractFileExt(SearchRec.Name), 2, MaxInt);
-        if (LanguageCode <> '') and
-          TryLocaleDisplayName(LanguageCode, LanguageDisplayName) then
+        if (LanguageCode <> '') and TryLocaleDisplayName(LanguageCode, LanguageDisplayName) then
         begin
-          ModuleHandle := LoadLibraryEx(PChar(FileName), 0,
-            LOAD_LIBRARY_AS_DATAFILE);
+          ModuleHandle := LoadLibraryEx(PChar(FileName), 0, LOAD_LIBRARY_AS_DATAFILE);
           if ModuleHandle <> 0 then
           try
             AddLanguage(LanguageCode, LanguageDisplayName);

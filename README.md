@@ -98,13 +98,13 @@ Every session keeps its own matching criteria, allowing a strict archival review
 
 | Setting | Scope | Range / initial value | Practical effect |
 |---|---|---|---|
-| Matching quality index | Session | 0–10; initially 8 | Controls the maximum distance between DCT hashes. Higher values demand a closer perceptual match; lower values explore broader similarities. |
+| Matching quality index | Session | 0–10; initially 8 | Controls the complete perceptual profile: DCT distance, RGB error, mean SSIM, weakest-block SSIM, and local RGB error. Higher values demand a closer match; lower values explore broader similarities. |
 | Include subfolders | Session | Initially enabled | Extends the scan through the complete directory tree below every selected root. |
 | Show single-file groups | Session view | Initially disabled | Filters the result tree without discarding data. Every scan and saved session retains single-file groups. |
 | Number of processing threads | Application | 1–64; initially 3 | Sets the number of workers used by every subsequently started scan. The best value depends on storage speed, processor capacity, memory, and the number of concurrent sessions. |
 | Visual theme | Application | Bundled VCL styles | Applies the selected appearance to the main window and open sessions and restores it at the next startup. |
 
-Changed scan settings take effect on the next scan; they do not silently rebuild results that are already being reviewed. The matching quality index controls the DCT distance threshold, while additional RGB and structural checks continue to protect against weak hash-only matches.
+Changed scan settings take effect on the next scan; they do not silently rebuild results that are already being reviewed. The matching quality index adjusts the DCT, RGB, and structural thresholds together. All checks remain active at every level, but level 0 is deliberately broad while level 10 is intended for very close renderings.
 
 ### Review groups with the evidence in view
 
@@ -115,7 +115,7 @@ The result tree keeps the essential facts beside each file: selection state, ful
 - Clicking another column sorts the members inside each group by that property.
 - **Shift + Up/Down** or **Shift + mouse wheel** moves directly between groups during a review.
 - The preview gallery automatically chooses a layout and image size suited to the number of members and the available window area.
-- Each preview includes dimensions, storage size, DPI information, timestamp, quality, and relevant comparison metrics.
+- Each preview dedicates the complete card area to the photo. The same reference, identical, or similar icon used by the result tree is overlaid in the rendered photo's upper-left corner, preserving its transparency; detailed file information remains available in the result tree and the focused full-size viewer.
 - The status bar reports scan progress, totals, errors, and both the number and combined size of selected files.
 - Read failures are collected separately, allowing the scan to continue while preserving useful diagnostics.
 
@@ -125,7 +125,7 @@ Reference and selection commands cover both fast cleanup and careful curation. A
 
 Clicking a preview opens a focused viewer on the session's monitor. If the image fits, it is displayed immediately at its native pixel dimensions. A larger image initially fits within the screen; a second click switches to native size, where dragging reveals portions outside the viewport. The magnifying-glass cursor shows when that closer view is available.
 
-Right click, **Esc**, or a click outside the image closes the viewer. Clicking an image already shown at native size closes it as well, while a drag is correctly treated as navigation rather than a closing click. Double-clicking a file row opens the same viewer.
+Use **Left/Right Arrow** or the mouse wheel to move through the current group. Hold **Shift** with the same controls to move to the previous or next group. Image and group navigation both stop at their first and last available entries instead of wrapping around. A rounded 50%-transparent black overlay in the upper-left corner permanently shows the visible group number, the image's `x of n` position, and its reference/identical/similar classification in the header, followed by the three information rows shared with the session preview. Long file names are wrapped and the overlay expands vertically so the final information row remains visible. Press **Space** to toggle the current file's selection; a brief **Selected** or **Not selected** confirmation appears at the bottom center, while the tree checkbox and status totals are updated immediately. Right click, **Esc**, or a click outside the image closes the viewer. Clicking an image already shown at native size closes it as well, while a drag is correctly treated as panning rather than a closing click. Double-clicking a file row opens the same viewer.
 
 The context menu keeps related actions close to the image being reviewed: set it as the reference, reveal it in Windows File Explorer, apply folder-based selections, or create a new session rooted in its folder. The new session is prepared for inspection but does not start scanning without an explicit command.
 
@@ -500,7 +500,7 @@ $$
 
 The result lies in [0,1]. It compares decoded channel values rather than a perceptually uniform color space such as Lab.
 
-The default threshold of 0.08 corresponds to an RMSE of 20.4 levels on a 0–255 scale. This is a quadratic average, not a maximum error allowed for each channel.
+At the initial quality level 8, the threshold of 0.08 corresponds to an RMSE of 20.4 levels on a 0–255 scale. This is a quadratic average, not a maximum error allowed for each channel.
 
 ### SSIM over 64 blocks
 
@@ -530,7 +530,7 @@ Each block score is clamped to [−1,1]. The routine yields:
 
 ### Complete acceptance rule
 
-A pair is accepted only when **all** checks pass:
+A pair is accepted only when **all** checks pass. At the initial quality level 8, the conditions are:
 
 | Check | Condition |
 |---|---|
@@ -541,7 +541,7 @@ A pair is accepted only when **all** checks pass:
 | Worst block SSIM | ≥ 0.80 |
 | Worst block RGB | RMSE ≤ 0.18 |
 
-The constants are in [ImageDup.Core.pas](Source/ImageDup.Core.pas). MaxRGBError is an API parameter; the GUI scan passes **DefaultMaxRGBError=0.08**.
+The profile is calculated in [ImageDup.Core.pas](Source/ImageDup.Core.pas). Level 8 preserves the thresholds used by earlier releases. Lower and higher levels relax or tighten the RGB and structural limits together with the hash distance.
 
 Checking the worst block prevents a localized difference from being hidden by a good global mean. It cannot recover a detail that vanished during downsampling.
 
@@ -555,23 +555,23 @@ For integer q from 0 to 10:
 d = ((10 - q) * 63 + 5) div 10
 ~~~
 
-| q | Maximum distance |
-|---:|---:|
-| 0 | 63 |
-| 1 | 57 |
-| 2 | 50 |
-| 3 | 44 |
-| 4 | 38 |
-| 5 | 32 |
-| 6 | 25 |
-| 7 | 19 |
-| 8 | 13 |
-| 9 | 6 |
-| 10 | 0 |
+The other limits use piecewise linear interpolation through three deliberate profiles: broad discovery at level 0, the previous ImageDup behavior at level 8, and strict comparison at level 10. Rounded values for every selectable level are:
 
-The initial value 8 therefore means 13 bits, not 8.
+| q | Maximum DCT distance | Maximum RGB RMSE | Minimum mean SSIM | Minimum worst-block SSIM | Maximum worst-block RGB RMSE |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 63 | 0.300 | 0.650 | −0.100 | 0.550 |
+| 1 | 57 | 0.273 | 0.690 | 0.013 | 0.504 |
+| 2 | 50 | 0.245 | 0.730 | 0.125 | 0.458 |
+| 3 | 44 | 0.218 | 0.770 | 0.238 | 0.411 |
+| 4 | 38 | 0.190 | 0.810 | 0.350 | 0.365 |
+| 5 | 32 | 0.163 | 0.850 | 0.463 | 0.319 |
+| 6 | 25 | 0.135 | 0.890 | 0.575 | 0.273 |
+| 7 | 19 | 0.108 | 0.930 | 0.688 | 0.226 |
+| 8 | 13 | 0.080 | 0.970 | 0.800 | 0.180 |
+| 9 | 6 | 0.053 | 0.983 | 0.875 | 0.120 |
+| 10 | 0 | 0.025 | 0.995 | 0.950 | 0.060 |
 
-This option changes **only the Hamming filter**, not the RGB or SSIM thresholds. Many pairs can still fail at q=0; at q=10, they need identical hashes but not identical original bytes or pixels.
+The initial value 8 therefore means a maximum distance of 13 bits and retains the former RGB and SSIM limits. At level 0 the hash filter is nonrestrictive and the remaining checks accept substantial color and structural variation; they are not disabled. At level 10 hashes must match, but the original files and decoded pixels need not be byte-identical.
 
 There is no calibrated “similarity percentage.” A quantity such as 1−d/63 would be a simple normalization, not the probability that the files are duplicates.
 
@@ -823,7 +823,7 @@ Compatibility behavior:
 - Several later metadata fields have default values.
 - qualityScore is saved, but group ranking is recalculated on load.
 
-pixelError remains in the file format for compatibility; a new GUI scan uses the core's default threshold.
+pixelError remains in the file format for compatibility and records the global RGB limit derived from the saved quality level. New scans recalculate the complete threshold profile from `quality`.
 
 Pixels, previews, and full DCT signatures are not saved. Images remain external. Moving or deleting them outside the application can make previews unavailable and leave stored information out of date. Loading a session does not automatically touch every path; use **Revalidate files** to remove entries whose files no longer exist. Local paths are stored in plain text.
 
@@ -1008,7 +1008,7 @@ Results also depend on the pixels and metadata exposed by the installed decoder.
 | Symptom | Possible explanation |
 |---|---|
 | DCT distance zero but images differ | Hash collision; RGB and structure must also be examined. |
-| No group even at Matching quality 0 | RGB and SSIM checks remain active. |
+| No group even at Matching quality 0 | The broad RGB and SSIM checks still require aligned visual content; crops, rotations, and large layout changes are not normalized. Complete-link grouping also requires a new file to match every member of a group. |
 | Tiny watermark not detected | It can disappear during downsampling. |
 | Rotated or cropped copy not detected | Geometric alignment is absent. |
 | GIFs seem the same but animations differ | Only frame zero is read. |

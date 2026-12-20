@@ -3,20 +3,17 @@ unit ImageDup.FormSession;
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, Winapi.CommCtrl, System.SysUtils, System.Classes, System.Types, System.Generics.Collections, System.UITypes, Vcl.Graphics, Vcl.Controls,
-  Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus, VirtualTrees, VirtualTrees.Types, ImageDup.Scan, ImageDup.FormMain,
-  ImageDup.Groups, VirtualTrees.BaseTree, Vcl.ActnList,
-  Vcl.ImgList, System.Actions, Vcl.ToolWin, VirtualTrees.BaseAncestorVCL,
-  VirtualTrees.AncestorVCL;
+  Winapi.Windows, Winapi.Messages, Winapi.CommCtrl, System.SysUtils, System.Classes, System.Types, System.Generics.Collections, System.UITypes, Vcl.Graphics,
+  Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus, VirtualTrees, VirtualTrees.Types, ImageDup.Scan, ImageDup.FormMain,
+  ImageDup.Groups, VirtualTrees.BaseTree, Vcl.ActnList, Vcl.ImgList, System.Actions, Vcl.ToolWin, VirtualTrees.BaseAncestorVCL, VirtualTrees.AncestorVCL;
 
 type
   TNodeKind = (nkGroup, nkFile);
 
-  TReferenceCriterion = (rcHighestQuality, rcHighestResolution,
-    rcLargestFile, rcNewest, rcLowestQuality, rcLowestResolution,
-    rcSmallestFile, rcOldest);
-  TGroupSelectionCriterion = (gscAllExceptReference,
-    gscIdenticalToReference, gscDifferentFromReference);
+  TReferenceCriterion = (rcHighestQuality, rcHighestResolution, rcLargestFile, rcNewest, rcLowestQuality, rcLowestResolution, rcSmallestFile, rcOldest);
+
+  TGroupSelectionCriterion = (gscAllExceptReference, gscIdenticalToReference, gscDifferentFromReference);
+  TImageRelationship = (irReference, irIdentical, irSimilar);
 
   PNodeData = ^TNodeData;
 
@@ -35,12 +32,30 @@ type
     property Selected: Boolean read FSelected write SetSelected;
   end;
 
+  TPreviewIdentityOverlay = class(TGraphicControl)
+  private
+    FImageIndex: TImageIndex;
+    FImages: TCustomImageList;
+    procedure SetImageIndex(Value: TImageIndex);
+    procedure SetImages(Value: TCustomImageList);
+  protected
+    procedure Notification(AComponent: TComponent;
+      Operation: TOperation); override;
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    property ImageIndex: TImageIndex read FImageIndex write SetImageIndex;
+    property Images: TCustomImageList read FImages write SetImages;
+  end;
+
   TPreviewCard = class
   public
     Panel: TPreviewPanel;
     Caption: TLabel;
     Image: TImage;
+    IdentityIcon: TPreviewIdentityOverlay;
     MemberIndex: Integer;
+    InfoText: string;
     constructor Create(Owner: TComponent; Parent: TWinControl);
     destructor Destroy; override;
   end;
@@ -48,13 +63,24 @@ type
   TFullSizeView = class(TCustomControl)
   private
     FPicture: TPicture;
+    FOverlayBackground: TBitmap;
     FImageLeft, FImageTop, FImageWidth, FImageHeight: Integer;
+    FImageInfoOverlayText, FSelectionOverlayText: string;
+    FSelectionOverlayUntil: UInt64;
+    FOverlayTimer: TTimer;
+    procedure OverlayTimerTimer(Sender: TObject);
+    procedure PaintOverlayBackground(const R: TRect; Radius: Integer);
+    procedure PaintOverlay(const Text: string; TopLeft: Boolean);
+    function WrapOverlayText(const Text: string; MaximumWidth: Integer): string;
+    procedure UpdateOverlayTimer;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
     procedure Paint; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure ShowImageInfoOverlay(const Text: string);
+    procedure ShowSelectionOverlay(const Text: string; DurationMs: Cardinal);
     procedure SetImageBounds(ALeft, ATop, AWidth, AHeight: Integer);
     procedure SetPosition(ALeft, ATop: Integer);
     property Picture: TPicture read FPicture;
@@ -180,15 +206,13 @@ type
     procedure ResultsTreeChange(Sender: TBaseVirtualTree; Node: PVirtualNode);
     procedure ResultsTreeChecked(Sender: TBaseVirtualTree; Node: PVirtualNode);
     procedure ResultsTreeNodeDblClick(Sender: TBaseVirtualTree; const HitInfo: THitInfo);
-    procedure ResultsTreeMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure ResultsTreeKeyDown(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
-    procedure ResultsTreeMouseWheel(Sender: TObject; Shift: TShiftState;
-      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure ResultsTreeMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ResultsTreeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ResultsTreeMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure SelectionMenuPopup(Sender: TObject);
     procedure PreviewImageClick(Sender: TObject);
     procedure FullSizeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FullSizeMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure FullSizeFormDestroy(Sender: TObject);
     procedure FullSizeFormDeactivate(Sender: TObject);
     procedure FullSizeImageMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -199,8 +223,7 @@ type
     procedure ActionSetCurrentAsReferenceExecute(Sender: TObject);
     procedure ActionOpenInExplorerExecute(Sender: TObject);
     procedure ActionNewSessionFromFolderExecute(Sender: TObject);
-    procedure PreviewContextPopup(Sender: TObject; MousePos: TPoint;
-      var Handled: Boolean);
+    procedure PreviewContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
     procedure ActionReferenceHighestQualityExecute(Sender: TObject);
     procedure ActionReferenceHighestResolutionExecute(Sender: TObject);
     procedure ActionReferenceLargestFileExecute(Sender: TObject);
@@ -233,6 +256,7 @@ type
     FFullSizeForm: TForm;
     FFullSizeView: TFullSizeView;
     FFullSizeClosing, FFullSizeNative, FZoomCursorAvailable: Boolean;
+    FFullSizeMemberIndex: Integer;
     FPanStart, FPanImageStart: TPoint;
     FPanning, FPanMoved: Boolean;
     FClosePending, FUpdatingTree, FModified, FCloseApproved: Boolean;
@@ -271,7 +295,17 @@ type
     procedure LayoutPreviews;
     procedure UpdatePreviewSelection;
     procedure LoadPreview(Card: TPreviewCard; const Member: TGroupMember);
+    function MemberRelationship(GroupIndex, MemberIndex: Integer): TImageRelationship;
+    function MemberClassificationText(GroupIndex, MemberIndex: Integer): string;
+    function MemberIdentityImageName(GroupIndex, MemberIndex: Integer): string;
+    procedure UpdatePreviewIdentityIcon(Card: TPreviewCard; GroupIndex,
+      MemberIndex: Integer);
+    procedure PositionPreviewIdentityIcon(Card: TPreviewCard);
     procedure CloseFullSize(Deferred: Boolean);
+    function DisplayFullSizeMember(MemberIndex: Integer; PreserveExplicitNativeMode: Boolean): Boolean;
+    function NavigateFullSize(Direction: Integer): Boolean;
+    function NavigateFullSizeGroup(Direction: Integer): Boolean;
+    procedure ToggleFullSizeSelection;
     procedure SetFullSizeMode(NativeSize: Boolean);
     procedure SetFullSizeImagePosition(ALeft, ATop: Integer);
     function FullSizeImageContains(X, Y: Integer): Boolean;
@@ -281,8 +315,7 @@ type
     procedure RecalculateReferenceMetrics(var Group: TImageGroup);
     function ResolveSelectionContext(out GroupIndex, MemberIndex: Integer): Boolean;
     function SelectionContextValid: Boolean;
-    procedure ShowSelectionMenuAt(const ScreenPoint: TPoint;
-      ContextGroup, ContextMember: Integer);
+    procedure ShowSelectionMenuAt(const ScreenPoint: TPoint; ContextGroup, ContextMember: Integer);
     function NavigateToAdjacentGroup(Direction: Integer): Boolean;
     procedure SortGroupsBySize(Ascending: Boolean);
     procedure SortMembers(Column: Integer; Ascending: Boolean);
@@ -333,94 +366,99 @@ implementation
 {$R *.dfm}
 
 uses
-  System.IOUtils, System.Math, ImageDup.Session, ImageDup.Core, ImageDup.Recycle,
-  ImageDup.Options, ImageDup.ExcelExport, ImageDup.FormAbout,
-  ImageDup.FileMove, ImageDup.Settings, Winapi.ShlObj, Winapi.ActiveX,
-  Vcl.Imaging.pngimage;
+  System.IOUtils, System.Math, ImageDup.Session, ImageDup.Core, ImageDup.Recycle, ImageDup.Options, ImageDup.ExcelExport, ImageDup.FormAbout, ImageDup.FileMove,
+  ImageDup.Settings, Winapi.ShlObj, Winapi.ActiveX, Vcl.Imaging.pngimage;
 
 const
   crImageZoomIn = TCursor(1);
   ZoomInCursorResource = 'ZOOM_IN_CURSOR';
+  FullSizeOverlayDurationMs = 3000;
 
 resourcestring
-  rsFileUnavailable='File is not available.';
-  rsExplorerOpenFailedFmt='Unable to show the file in File Explorer (error 0x%.8x).';
-  rsUnknown='unknown';
-  rsImageListResourceErrorFmt='Unable to add resource %d (%dx%d) to the image list.';
-  rsDimensionsFmt='%d x %d';
-  rsBytesFmt='%d B';
-  rsKiBNumberFormat='0.0 KiB';
-  rsMiBNumberFormat='0.00 MiB';
-  rsUnknownDpi='DPI unknown';
-  rsSingleDpiFmt='%.0f DPI';
-  rsDoubleDpiFmt='%.0f x %.0f DPI';
-  rsNo='no';
-  rsYes='yes';
-  rsQualityDetailsFmt='Quality: %.1f/100%sSharpness: %.3f | noise: %.3f | artifacts: %.3f%sClipping: %.3f | banding: %.3f | upscaling risk: %.3f%sBit depth: %d bits/channel | ICC profile: %s | chroma: %s | color mode: %s';
-  rsGiBNumberFormat='0.00 GB';
-  rsMBNumberFormat='0.00 MB';
-  rsKBNumberFormat='0.00 KB';
-  rsByteCountFmt='%d bytes';
-  rsReady='Ready';
-  rsSelectedStatusFmt='%s | Selected: %d files, %s';
-  rsAddFolderTitle='Add folders to the search';
-  rsFolderNotFoundFmt='Folder does not exist: %s';
-  rsFolderRequired='Add at least one folder.';
-  rsScanInProgress='Search in progress - groups will appear here';
-  rsStartingScanFmt='Starting scan with %d threads...';
-  rsStoppingScan='Stopping; waiting for the current image to finish...';
-  rsProgressImagesFmt='%d / %d images';
-  rsScanFailed='Scan failed';
-  rsScanCancelled='Scan cancelled';
-  rsScanCompletedWithErrors='Completed with errors';
-  rsScanCompleted='Scan completed';
-  rsNoGroupsFoundFmt='%s - no groups found';
-  rsGroupsFoundFmt='%s - %d groups, %d grouped files.';
-  rsScanSummaryFmt='%s | Scanned: %d | Groups: %d | Files: %d | Errors: %d';
-  rsScanProgressFmt='Threads: %d | Files: %d / %d | Groups: %d | Errors: %d | %s';
-  rsScanProgressCalculatingFmt='Threads: %d | Files scanned: %d | Total: calculating | Groups: %d | Errors: %d | %s';
-  rsGroupCaptionFmt='Group %d  (%d images)';
-  rsRecycleConfirmFmt='Move the %d selected files to the Windows Recycle Bin?';
-  rsMovingToRecycleBinFmt='Moving to the Recycle Bin: %s';
-  rsResultsUpdatedFmt='Results updated - %d groups, %d files.';
-  rsRevalidationAllFilesAvailable='Revalidation completed - all session files are still available.';
-  rsRevalidationRemovedOne='Revalidation completed - 1 missing file removed from the session.';
-  rsRevalidationRemovedFmt='Revalidation completed - %d missing files removed from the session.';
-  rsRecycleSummaryFmt='In the Recycle Bin: %d | Not moved: %d';
-  rsRecycleFailuresFmt='%d files could not be moved and remain selected.%sSee Error details for the reasons.';
-  rsMoveFolderDialogTitle='Move selected files to a folder';
-  rsMoveConfirmFmt='Move the %d selected files to "%s" while preserving their folder structure?';
-  rsMovingToFolderFmt='Moving to folder: %s';
-  rsMoveSummaryFmt='Moved: %d | Not moved: %d';
-  rsMoveFailuresFmt='%d files could not be moved and remain selected.%sSee Error details for the reasons.';
-  rsSessionLoadedFileFmt='Session loaded: %s | Scanned: %d';
-  rsSessionLoadErrorFmt='Unable to load the session:%s%s';
-  rsInitialResultsCaption='Similar image groups - add folders and start the search';
-  rsSessionCleared='Session cleared.';
-  rsOptionsUpdated='Search options updated.';
-  rsExcelExportCompletedFmt='Excel export created: %s';
-  rsExcelExportErrorFmt='Unable to export to Excel:%s%s';
-  rsSessionSavedFmt='Session saved: %s';
-  rsSessionSaveErrorFmt='Unable to save the session:%s%s';
-  rsSaveChangesPromptFmt='Save changes to "%s" before closing?';
-  rsAutoSelectionApplied='Automatic selection applied to all groups.';
-  rsReferencesUpdated='The reference file has been updated in every group.';
-  rsReferenceFileUpdatedFmt='Reference file set: %s';
-  rsFolderSelectionApplied='Folder-based selection has been applied to the other groups.';
-  rsGroupKeepsUnselectedFile='Each group retains at least one unselected file.';
-  rsAllSelectionsCleared='All selections have been cleared.';
-  rsGroupReference='Group reference';
-  rsComparisonMetricsFmt='Distance %d | RGB %.4f | SSIM %.4f | minimum %.4f';
-  rsDateTimeFormat='yyyy-mm-dd hh:nn:ss';
-  rsPreviewCaptionFmt='%s%s%s px | %s | %s | %s%sQuality %.1f/100 | sharpness %.3f | noise %.3f | artifacts %.3f%s%s';
-  rsPreviewUnavailable='Preview unavailable';
-  rsStopScanBeforeLoading='Stop the scan before loading a session.';
-  rsInvalidSavedCriteria='The saved criteria are invalid.';
-  rsSessionLoadedResultsFmt='Session loaded - %d groups, %d files.';
-  rsSessionImagesHintFmt='%d images scanned in this session';
-  rsSessionCountUnavailable='Image count is unavailable in this session';
-  rsSessionStatusFmt='Session loaded | Scanned: %d | Groups: %d | Files: %d';
-  rsReadErrorsCaption='Read errors (first 200)';
+  rsFileUnavailable = 'File is not available.';
+  rsExplorerOpenFailedFmt = 'Unable to show the file in File Explorer (error 0x%.8x).';
+  rsUnknown = 'unknown';
+  rsImageListResourceErrorFmt = 'Unable to add resource %d (%dx%d) to the image list.';
+  rsDimensionsFmt = '%d x %d';
+  rsBytesFmt = '%d B';
+  rsKiBNumberFormat = '0.0 KiB';
+  rsMiBNumberFormat = '0.00 MiB';
+  rsUnknownDpi = 'DPI unknown';
+  rsSingleDpiFmt = '%.0f DPI';
+  rsDoubleDpiFmt = '%.0f x %.0f DPI';
+  rsNo = 'no';
+  rsYes = 'yes';
+  rsQualityDetailsFmt =
+    'Quality: %.1f/100%sSharpness: %.3f | noise: %.3f | artifacts: %.3f%sClipping: %.3f | banding: %.3f | upscaling risk: %.3f%s' +
+    'Bit depth: %d bits/channel | ICC profile: %s | chroma: %s | color mode: %s';
+  rsGiBNumberFormat = '0.00 GB';
+  rsMBNumberFormat = '0.00 MB';
+  rsKBNumberFormat = '0.00 KB';
+  rsByteCountFmt = '%d bytes';
+  rsReady = 'Ready';
+  rsSelectedStatusFmt = '%s | Selected: %d files, %s';
+  rsAddFolderTitle = 'Add folders to the search';
+  rsFolderNotFoundFmt = 'Folder does not exist: %s';
+  rsFolderRequired = 'Add at least one folder.';
+  rsScanInProgress = 'Search in progress - groups will appear here';
+  rsStartingScanFmt = 'Starting scan with %d threads...';
+  rsStoppingScan = 'Stopping; waiting for the current image to finish...';
+  rsProgressImagesFmt = '%d / %d images';
+  rsScanFailed = 'Scan failed';
+  rsScanCancelled = 'Scan cancelled';
+  rsScanCompletedWithErrors = 'Completed with errors';
+  rsScanCompleted = 'Scan completed';
+  rsNoGroupsFoundFmt = '%s - no groups found';
+  rsGroupsFoundFmt = '%s - %d groups, %d grouped files.';
+  rsScanSummaryFmt = '%s | Scanned: %d | Groups: %d | Files: %d | Errors: %d';
+  rsScanProgressFmt = 'Threads: %d | Files: %d / %d | Groups: %d | Errors: %d | %s';
+  rsScanProgressCalculatingFmt = 'Threads: %d | Files scanned: %d | Total: calculating | Groups: %d | Errors: %d | %s';
+  rsGroupCaptionFmt = 'Group %d  (%d images)';
+  rsRecycleConfirmFmt = 'Move the %d selected files to the Windows Recycle Bin?';
+  rsMovingToRecycleBinFmt = 'Moving to the Recycle Bin: %s';
+  rsResultsUpdatedFmt = 'Results updated - %d groups, %d files.';
+  rsRevalidationAllFilesAvailable = 'Revalidation completed - all session files are still available.';
+  rsRevalidationRemovedOne = 'Revalidation completed - 1 missing file removed from the session.';
+  rsRevalidationRemovedFmt = 'Revalidation completed - %d missing files removed from the session.';
+  rsRecycleSummaryFmt = 'In the Recycle Bin: %d | Not moved: %d';
+  rsRecycleFailuresFmt = '%d files could not be moved and remain selected.%sSee Error details for the reasons.';
+  rsMoveFolderDialogTitle = 'Move selected files to a folder';
+  rsMoveConfirmFmt = 'Move the %d selected files to "%s" while preserving their folder structure?';
+  rsMovingToFolderFmt = 'Moving to folder: %s';
+  rsMoveSummaryFmt = 'Moved: %d | Not moved: %d';
+  rsMoveFailuresFmt = '%d files could not be moved and remain selected.%sSee Error details for the reasons.';
+  rsSessionLoadedFileFmt = 'Session loaded: %s | Scanned: %d';
+  rsSessionLoadErrorFmt = 'Unable to load the session:%s%s';
+  rsInitialResultsCaption = 'Similar image groups - add folders and start the search';
+  rsSessionCleared = 'Session cleared.';
+  rsOptionsUpdated = 'Search options updated.';
+  rsExcelExportCompletedFmt = 'Excel export created: %s';
+  rsExcelExportErrorFmt = 'Unable to export to Excel:%s%s';
+  rsSessionSavedFmt = 'Session saved: %s';
+  rsSessionSaveErrorFmt = 'Unable to save the session:%s%s';
+  rsSaveChangesPromptFmt = 'Save changes to "%s" before closing?';
+  rsAutoSelectionApplied = 'Automatic selection applied to all groups.';
+  rsReferencesUpdated = 'The reference file has been updated in every group.';
+  rsReferenceFileUpdatedFmt = 'Reference file set: %s';
+  rsFolderSelectionApplied = 'Folder-based selection has been applied to the other groups.';
+  rsGroupKeepsUnselectedFile = 'Each group retains at least one unselected file.';
+  rsAllSelectionsCleared = 'All selections have been cleared.';
+  rsDateTimeFormat = 'yyyy-mm-dd hh:nn:ss';
+  rsPreviewCaptionFmt = '%s%s%s px | %s | Quality %.1f/100%s%s | %s';
+  rsPreviewUnavailable = 'Preview unavailable';
+  rsStopScanBeforeLoading = 'Stop the scan before loading a session.';
+  rsInvalidSavedCriteria = 'The saved criteria are invalid.';
+  rsSessionLoadedResultsFmt = 'Session loaded - %d groups, %d files.';
+  rsSessionImagesHintFmt = '%d images scanned in this session';
+  rsSessionCountUnavailable = 'Image count is unavailable in this session';
+  rsSessionStatusFmt = 'Session loaded | Scanned: %d | Groups: %d | Files: %d';
+  rsReadErrorsCaption = 'Read errors (first 200)';
+  rsFullSizeFileSelected = 'Selected';
+  rsFullSizeFileDeselected = 'Not selected';
+  rsFullSizePositionFmt = 'Group %d | Photo %d of %d (%s)';
+  rsFullSizeReference = 'Reference';
+  rsFullSizeIdentical = 'Identical';
+  rsFullSizeSimilar = 'Similar';
 
 procedure AddPngResource(Images: TImageList; ResourceId: Integer);
 var
@@ -482,6 +520,55 @@ begin
   end;
 end;
 
+constructor TPreviewIdentityOverlay.Create(AOwner: TComponent);
+begin
+  inherited;
+  FImageIndex := -1;
+end;
+
+procedure TPreviewIdentityOverlay.Notification(AComponent: TComponent;
+  Operation: TOperation);
+begin
+  inherited;
+  if (Operation = opRemove) and (AComponent = FImages) then
+  begin
+    FImages := nil;
+    FImageIndex := -1;
+  end;
+end;
+
+procedure TPreviewIdentityOverlay.Paint;
+var
+  X, Y: Integer;
+begin
+  if not Assigned(FImages) or (FImageIndex < 0) or
+    (FImageIndex >= FImages.Count) then
+    Exit;
+  X := (ClientWidth - FImages.Width) div 2;
+  Y := (ClientHeight - FImages.Height) div 2;
+  FImages.Draw(Canvas, X, Y, FImageIndex, True);
+end;
+
+procedure TPreviewIdentityOverlay.SetImageIndex(Value: TImageIndex);
+begin
+  if FImageIndex = Value then
+    Exit;
+  FImageIndex := Value;
+  Invalidate;
+end;
+
+procedure TPreviewIdentityOverlay.SetImages(Value: TCustomImageList);
+begin
+  if FImages = Value then
+    Exit;
+  if Assigned(FImages) then
+    FImages.RemoveFreeNotification(Self);
+  FImages := Value;
+  if Assigned(FImages) then
+    FImages.FreeNotification(Self);
+  Invalidate;
+end;
+
 constructor TPreviewCard.Create(Owner: TComponent; Parent: TWinControl);
 begin
   inherited Create;
@@ -490,6 +577,7 @@ begin
   Panel.BevelOuter := bvNone;
   Panel.ParentBackground := False;
   Panel.Color := clWindow;
+  Panel.DoubleBuffered := True;
   Panel.Padding.Left := 6;
   Panel.Padding.Top := 6;
   Panel.Padding.Right := 6;
@@ -504,6 +592,8 @@ begin
   Caption.ParentShowHint := False;
   Caption.ShowHint := True;
   Caption.WordWrap := True;
+  Caption.Height := 0;
+  Caption.Visible := False;
 
   Image := TImage.Create(Owner);
   Image.Parent := Panel;
@@ -513,12 +603,30 @@ begin
   Image.Stretch := True;
   Image.ParentShowHint := False;
   Image.ShowHint := True;
+
+  IdentityIcon := TPreviewIdentityOverlay.Create(Owner);
+  IdentityIcon.Parent := Panel;
+  IdentityIcon.ParentShowHint := False;
+  IdentityIcon.ShowHint := True;
+  IdentityIcon.Visible := False;
+  IdentityIcon.BringToFront;
+
 end;
 
 constructor TFullSizeView.Create(AOwner: TComponent);
 begin
   inherited;
   FPicture := TPicture.Create;
+  FOverlayBackground := TBitmap.Create;
+  FOverlayBackground.PixelFormat := pf32bit;
+  FOverlayBackground.AlphaFormat := afIgnored;
+  FOverlayBackground.SetSize(1, 1);
+  FOverlayBackground.Canvas.Brush.Color := clBlack;
+  FOverlayBackground.Canvas.FillRect(Rect(0, 0, 1, 1));
+  FOverlayTimer := TTimer.Create(Self);
+  FOverlayTimer.Enabled := False;
+  FOverlayTimer.Interval := 100;
+  FOverlayTimer.OnTimer := OverlayTimerTimer;
   Color := clBlack;
   ParentBackground := False;
   DoubleBuffered := True;
@@ -526,6 +634,7 @@ end;
 
 destructor TFullSizeView.Destroy;
 begin
+  FOverlayBackground.Free;
   FPicture.Free;
   inherited;
 end;
@@ -542,8 +651,7 @@ var
 begin
   Canvas.Brush.Color := clBlack;
   Canvas.FillRect(ClientRect);
-  if not Assigned(FPicture.Graphic) or FPicture.Graphic.Empty or
-    (FImageWidth <= 0) or (FImageHeight <= 0) then
+  if not Assigned(FPicture.Graphic) or FPicture.Graphic.Empty or (FImageWidth <= 0) or (FImageHeight <= 0) then
     Exit;
   if (FImageWidth = FPicture.Width) and (FImageHeight = FPicture.Height) then
     Canvas.Draw(FImageLeft, FImageTop, FPicture.Graphic)
@@ -552,18 +660,217 @@ begin
     PreviousMode := SetStretchBltMode(Canvas.Handle, HALFTONE);
     try
       SetBrushOrgEx(Canvas.Handle, 0, 0, nil);
-      Canvas.StretchDraw(Rect(FImageLeft, FImageTop,
-        FImageLeft + FImageWidth, FImageTop + FImageHeight), FPicture.Graphic);
+      Canvas.StretchDraw(Rect(FImageLeft, FImageTop, FImageLeft + FImageWidth, FImageTop + FImageHeight), FPicture.Graphic);
     finally
       SetStretchBltMode(Canvas.Handle, PreviousMode);
     end;
   end;
+  PaintOverlay(FImageInfoOverlayText, True);
+  PaintOverlay(FSelectionOverlayText, False);
+end;
+
+procedure TFullSizeView.PaintOverlayBackground(const R: TRect; Radius: Integer);
+var
+  Blend: BLENDFUNCTION;
+  ClipRegion: HRGN;
+  SavedDC: Integer;
+begin
+  ClipRegion := CreateRoundRectRgn(R.Left, R.Top, R.Right + 1, R.Bottom + 1, Radius, Radius);
+  if ClipRegion = 0 then
+    Exit;
+  SavedDC := SaveDC(Canvas.Handle);
+  if SavedDC = 0 then
+  begin
+    DeleteObject(ClipRegion);
+    Canvas.Brush.Style := bsSolid;
+    Canvas.Brush.Color := clBlack;
+    Canvas.Pen.Color := RGB(105, 105, 105);
+    Canvas.RoundRect(R.Left, R.Top, R.Right, R.Bottom, Radius, Radius);
+    Exit;
+  end;
+  try
+    SelectClipRgn(Canvas.Handle, ClipRegion);
+    FillChar(Blend, SizeOf(Blend), 0);
+    Blend.BlendOp := AC_SRC_OVER;
+    Blend.SourceConstantAlpha := 128;
+    if not Winapi.Windows.AlphaBlend(Canvas.Handle, R.Left, R.Top, R.Width, R.Height, FOverlayBackground.Canvas.Handle, 0, 0, 1, 1, Blend) then
+    begin
+      Canvas.Brush.Style := bsSolid;
+      Canvas.Brush.Color := clBlack;
+      Canvas.FillRect(R);
+    end;
+  finally
+    RestoreDC(Canvas.Handle, SavedDC);
+    DeleteObject(ClipRegion);
+  end;
+
+  Canvas.Brush.Style := bsClear;
+  Canvas.Pen.Color := RGB(105, 105, 105);
+  Canvas.Pen.Width := 1;
+  Canvas.RoundRect(R.Left, R.Top, R.Right, R.Bottom, Radius, Radius);
+end;
+
+function TFullSizeView.WrapOverlayText(const Text: string;
+  MaximumWidth: Integer): string;
+var
+  BreakAt, Fit, HighIndex, I, J, LowIndex, Middle: Integer;
+  InputLines, OutputLines: TStringList;
+  Piece, Remaining: string;
+begin
+  InputLines := TStringList.Create;
+  OutputLines := TStringList.Create;
+  try
+    InputLines.Text := Text;
+    for I := 0 to InputLines.Count - 1 do
+    begin
+      Remaining := InputLines[I];
+      if Remaining = '' then
+      begin
+        OutputLines.Add('');
+        Continue;
+      end;
+      while Canvas.TextWidth(Remaining) > MaximumWidth do
+      begin
+        LowIndex := 1;
+        HighIndex := Length(Remaining);
+        Fit := 1;
+        while LowIndex <= HighIndex do
+        begin
+          Middle := (LowIndex + HighIndex) div 2;
+          if Canvas.TextWidth(Copy(Remaining, 1, Middle)) <= MaximumWidth then
+          begin
+            Fit := Middle;
+            LowIndex := Middle + 1;
+          end
+          else
+            HighIndex := Middle - 1;
+        end;
+
+        BreakAt := Fit;
+        for J := Fit downto Max(1, Fit div 2) do
+          if CharInSet(Remaining[J], [' ', '\', '/', '-', '_', '.']) then
+          begin
+            BreakAt := J;
+            Break;
+          end;
+        Piece := TrimRight(Copy(Remaining, 1, BreakAt));
+        if Piece = '' then
+          Piece := Copy(Remaining, 1, BreakAt);
+        OutputLines.Add(Piece);
+        Remaining := TrimLeft(Copy(Remaining, BreakAt + 1, MaxInt));
+      end;
+      OutputLines.Add(Remaining);
+    end;
+
+    Result := '';
+    for I := 0 to OutputLines.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + sLineBreak;
+      Result := Result + OutputLines[I];
+    end;
+  finally
+    OutputLines.Free;
+    InputLines.Free;
+  end;
+end;
+
+procedure TFullSizeView.PaintOverlay(const Text: string; TopLeft: Boolean);
+var
+  I, DrawFlags, Radius, HorizontalPadding, VerticalPadding, Margin, MaximumTextWidth, TextWidth: Integer;
+  Lines: TStringList;
+  DisplayText: string;
+  R, TextRect: TRect;
+begin
+  if Text = '' then
+    Exit;
+
+  Margin := MulDiv(24, CurrentPPI, 96);
+  HorizontalPadding := MulDiv(16, CurrentPPI, 96);
+  VerticalPadding := MulDiv(10, CurrentPPI, 96);
+  Radius := MulDiv(10, CurrentPPI, 96);
+  Canvas.Font.Name := 'Segoe UI';
+  Canvas.Font.Size := 12;
+  Canvas.Font.Style := [fsBold];
+  Canvas.Font.Color := clWhite;
+  DisplayText := Text;
+  if TopLeft then
+  begin
+    MaximumTextWidth := Max(1, Min(MulDiv(760, CurrentPPI, 96), ClientWidth - 2 * Margin - 2 * HorizontalPadding));
+    DisplayText := WrapOverlayText(Text, MaximumTextWidth);
+    Lines := TStringList.Create;
+    try
+      Lines.Text := DisplayText;
+      TextWidth := 1;
+      for I := 0 to Lines.Count - 1 do
+        TextWidth := Max(TextWidth, Canvas.TextWidth(Lines[I]));
+      TextWidth := Min(TextWidth, MaximumTextWidth);
+      TextRect := Rect(0, 0, TextWidth, 0);
+      DrawFlags := DT_CALCRECT or DT_NOPREFIX;
+      DrawText(Canvas.Handle, PChar(DisplayText), Length(DisplayText), TextRect,
+        DrawFlags);
+    finally
+      Lines.Free;
+    end;
+    R := Rect(0, 0, TextWidth + 2 * HorizontalPadding, Max(Canvas.TextHeight('Hg'), TextRect.Height) + 2 * VerticalPadding);
+    OffsetRect(R, Margin, Margin)
+  end
+  else
+  begin
+    TextWidth := Min(Canvas.TextWidth(Text), Max(1, ClientWidth - 2 * Margin - 2 * HorizontalPadding));
+    R := Rect(0, 0, TextWidth + 2 * HorizontalPadding, Canvas.TextHeight('Hg') + 2 * VerticalPadding);
+    OffsetRect(R, (ClientWidth - R.Width) div 2, ClientHeight - Margin - R.Height);
+  end;
+
+  PaintOverlayBackground(R, Radius);
+  InflateRect(R, -HorizontalPadding, -VerticalPadding);
+  if TopLeft then
+    DrawFlags := DT_NOPREFIX
+  else
+    DrawFlags := DT_SINGLELINE or DT_VCENTER or DT_END_ELLIPSIS or DT_NOPREFIX;
+  DrawText(Canvas.Handle, PChar(DisplayText), Length(DisplayText), R, DrawFlags);
+end;
+
+procedure TFullSizeView.UpdateOverlayTimer;
+begin
+  FOverlayTimer.Enabled := FSelectionOverlayText <> '';
+end;
+
+procedure TFullSizeView.OverlayTimerTimer(Sender: TObject);
+var
+  Changed: Boolean;
+  Tick: UInt64;
+begin
+  Changed := False;
+  Tick := GetTickCount64;
+  if (FSelectionOverlayText <> '') and (Tick >= FSelectionOverlayUntil) then
+  begin
+    FSelectionOverlayText := '';
+    Changed := True;
+  end;
+  UpdateOverlayTimer;
+  if Changed then
+    Invalidate;
+end;
+
+procedure TFullSizeView.ShowImageInfoOverlay(const Text: string);
+begin
+  FImageInfoOverlayText := Text;
+  Invalidate;
+end;
+
+procedure TFullSizeView.ShowSelectionOverlay(const Text: string; DurationMs: Cardinal);
+begin
+  FSelectionOverlayText := Text;
+  if Text <> '' then
+    FSelectionOverlayUntil := GetTickCount64 + DurationMs;
+  UpdateOverlayTimer;
+  Invalidate;
 end;
 
 procedure TFullSizeView.SetImageBounds(ALeft, ATop, AWidth, AHeight: Integer);
 begin
-  if (FImageLeft = ALeft) and (FImageTop = ATop) and
-    (FImageWidth = AWidth) and (FImageHeight = AHeight) then
+  if (FImageLeft = ALeft) and (FImageTop = ATop) and (FImageWidth = AWidth) and (FImageHeight = AHeight) then
     Exit;
   FImageLeft := ALeft;
   FImageTop := ATop;
@@ -616,13 +923,9 @@ begin
     ProfileText := rsYes
   else
     ProfileText := rsNo;
-  Result := Format(rsQualityDetailsFmt, [Member.QualityScore, sLineBreak,
-    Member.Info.Quality.Sharpness, Member.Info.Quality.Noise,
-    Member.Info.Quality.BlockArtifacts, sLineBreak,
-    Member.Info.Quality.Clipping, Member.Info.Quality.Banding,
-    Member.Info.Quality.UpscaleRisk, sLineBreak, Member.Info.Quality.BitDepth,
-    ProfileText, ChromaSubsamplingText(Member.Info.Quality.ChromaSubsampling),
-    ImageColorModeText(Member.Info.Quality.ColorMode)]);
+  Result := Format(rsQualityDetailsFmt, [Member.QualityScore, sLineBreak, Member.Info.Quality.Sharpness, Member.Info.Quality.Noise, Member.Info.Quality.BlockArtifacts,
+    sLineBreak, Member.Info.Quality.Clipping, Member.Info.Quality.Banding, Member.Info.Quality.UpscaleRisk, sLineBreak, Member.Info.Quality.BitDepth,
+    ProfileText, ChromaSubsamplingText(Member.Info.Quality.ChromaSubsampling), ImageColorModeText(Member.Info.Quality.ColorMode)]);
 end;
 
 procedure TFormSession.FormCreate(Sender: TObject);
@@ -636,6 +939,7 @@ begin
   FPreviewCards := TObjectList<TPreviewCard>.Create(True);
   FSelectedGroup := -1;
   FSelectedMember := -1;
+  FFullSizeMemberIndex := -1;
   FPreviewMemberCount := 0;
   FSortColumn := -1;
   FSortAscending := True;
@@ -643,9 +947,7 @@ begin
   SetSearchOptions(8, True);
   ZoomCursor := LoadCursor(HInstance, PChar(ZoomInCursorResource));
   if ZoomCursor = 0 then
-    ZoomCursor := LoadImage(0, PChar(TPath.GetFullPath(
-      TPath.Combine('assets', 'cursors\zoom-in.cur'))), IMAGE_CURSOR, 0, 0,
-      LR_LOADFROMFILE or LR_DEFAULTSIZE);
+    ZoomCursor := LoadImage(0, PChar(TPath.GetFullPath(TPath.Combine('assets', 'cursors\zoom-in.cur'))), IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE or LR_DEFAULTSIZE);
   FZoomCursorAvailable := ZoomCursor <> 0;
   if FZoomCursorAvailable then
     Screen.Cursors[crImageZoomIn] := ZoomCursor;
@@ -671,8 +973,7 @@ begin
   ToolButtonLooadSession.Visible := False;
   ToolButtonSaveSession.Visible := True;
   if Application.MainForm is TFormMain then
-    ToolButtonSaveSession.Action :=
-      TFormMain(Application.MainForm).ActionSaveSession;
+    ToolButtonSaveSession.Action := TFormMain(Application.MainForm).ActionSaveSession;
   ToolButtonSep1.Visible := False;
   ToolButtonSep2.Visible := False;
 end;
@@ -766,8 +1067,7 @@ begin
   else
     SizeText := Format(rsByteCountFmt, [Bytes]);
   if Assigned(StatusBar) and (StatusBar.Panels.Count > 0) then
-    StatusBar.Panels[0].Text := Format(rsSelectedStatusFmt,
-      [FStatusMessage, CheckedFileCount, SizeText]);
+    StatusBar.Panels[0].Text := Format(rsSelectedStatusFmt, [FStatusMessage, CheckedFileCount, SizeText]);
 end;
 
 procedure TFormSession.SetStatusMessage(const Value: string);
@@ -830,8 +1130,7 @@ var
   R: TRect;
   ProgressWidth, MinTextWidth, Padding, TotalWidth: Integer;
 begin
-  if not Assigned(StatusBar) or not Assigned(StatusProgress) or
-    (StatusBar.Panels.Count < 2) or not StatusBar.HandleAllocated then
+  if not Assigned(StatusBar) or not Assigned(StatusProgress) or (StatusBar.Panels.Count < 2) or not StatusBar.HandleAllocated then
     Exit;
 
   TotalWidth := StatusBar.ClientWidth;
@@ -848,8 +1147,7 @@ begin
   StatusBar.Panels[0].Width := Max(0, TotalWidth - ProgressWidth);
   StatusBar.Panels[1].Width := ProgressWidth;
 
-  if not StatusProgress.Visible or
-    (StatusBar.Perform(SB_GETRECT, 1, LPARAM(@R)) = 0) then
+  if not StatusProgress.Visible or (StatusBar.Perform(SB_GETRECT, 1, LPARAM(@R)) = 0) then
     Exit;
   Padding := Max(1, MulDiv(2, CurrentPPI, 96));
   InflateRect(R, -Padding, -Padding);
@@ -879,13 +1177,10 @@ var
   Available: Integer;
 begin
   UpdateStatusBarLayout;
-  if not Assigned(PreviewPanel) or not Assigned(SetupPanel) or
-    not Assigned(StatusBar) or not Assigned(PreviewSplitter) then
+  if not Assigned(PreviewPanel) or not Assigned(SetupPanel) or not Assigned(StatusBar) or not Assigned(PreviewSplitter) then
     Exit;
-  Available := ClientHeight - SetupPanel.Height - StatusBar.Height -
-    PreviewSplitter.Height - MulDiv(150, CurrentPPI, 96);
-  PreviewPanel.Height := Min(PreviewPanel.Height,
-    Max(PreviewPanel.Constraints.MinHeight, Available));
+  Available := ClientHeight - SetupPanel.Height - StatusBar.Height - PreviewSplitter.Height - MulDiv(150, CurrentPPI, 96);
+  PreviewPanel.Height := Min(PreviewPanel.Height, Max(PreviewPanel.Constraints.MinHeight, Available));
 end;
 
 function TFormSession.HasSearchRoots: Boolean;
@@ -902,9 +1197,8 @@ end;
 
 function TFormSession.HasSessionContent: Boolean;
 begin
-  Result := HasSearchRoots or (FScannedFileCount > 0) or
-    (Assigned(FGroups) and (FGroups.Count > 0)) or
-    (Assigned(FErrors) and (FErrors.Count > 0)) or HasCheckedFiles;
+  Result := HasSearchRoots or (FScannedFileCount > 0) or (Assigned(FGroups) and (FGroups.Count > 0)) or (Assigned(FErrors) and (FErrors.Count > 0)) or
+    HasCheckedFiles;
 end;
 
 function TFormSession.GroupIsVisible(const Group: TImageGroup): Boolean;
@@ -950,14 +1244,12 @@ end;
 
 procedure TFormSession.UpdateResultsCaption;
 begin
-  ResultsLabel.Caption := Format(rsResultsUpdatedFmt,
-    [VisibleGroupCount, VisibleFileCount]);
+  ResultsLabel.Caption := Format(rsResultsUpdatedFmt, [VisibleGroupCount, VisibleFileCount]);
 end;
 
 procedure TFormSession.RefreshActionStates;
 var
-  Busy, CanStop, HasErrors, HasGroups, HasSelection, HasRoots, ContextValid,
-    ContextIsReference: Boolean;
+  Busy, CanStop, HasErrors, HasGroups, HasSelection, HasRoots, ContextValid, ContextIsReference: Boolean;
   ContextGroup, ContextMember: Integer;
 begin
   Busy := Assigned(FWorker) or FDeleting;
@@ -967,8 +1259,7 @@ begin
   HasErrors := Assigned(FErrors) and (FErrors.Count > 0);
   CanStop := Assigned(FWorker) and (not FDeleting) and (not FStopping);
   ContextValid := ResolveSelectionContext(ContextGroup, ContextMember);
-  ContextIsReference := ContextValid and
-    FGroups[ContextGroup].Members[ContextMember].IsReference;
+  ContextIsReference := ContextValid and FGroups[ContextGroup].Members[ContextMember].IsReference;
 
   PathsMemo.Enabled := not Busy;
 
@@ -994,17 +1285,14 @@ begin
   SetShowSingletonGroups(FShowSingletonGroups);
 
   ActionSetCurrentAsReference.Visible := ContextValid;
-  ActionSetCurrentAsReference.Enabled := (not Busy) and ContextValid and
-    not ContextIsReference;
+  ActionSetCurrentAsReference.Enabled := (not Busy) and ContextValid and not ContextIsReference;
   ActionNewSessionFromFolder.Visible := ContextValid;
   ActionNewSessionFromFolder.Enabled := False;
   if ContextValid and not FDeleting and (Application.MainForm is TFormMain) then
-    ActionNewSessionFromFolder.Enabled := DirectoryExists(
-      ExtractFilePath(FGroups[ContextGroup].Members[ContextMember].Info.FileName));
+    ActionNewSessionFromFolder.Enabled := DirectoryExists(ExtractFilePath(FGroups[ContextGroup].Members[ContextMember].Info.FileName));
   NewSessionFromFolderItem.Visible := ContextValid;
   ActionOpenInExplorer.Visible := ContextValid;
-  ActionOpenInExplorer.Enabled := (not Busy) and ContextValid and
-    FileExists(FGroups[ContextGroup].Members[ContextMember].Info.FileName);
+  ActionOpenInExplorer.Enabled := (not Busy) and ContextValid and FileExists(FGroups[ContextGroup].Members[ContextMember].Info.FileName);
   SetCurrentAsReferenceItem.Visible := ContextValid;
   OpenInExplorerItem.Visible := ContextValid;
   ContextReferenceSeparatorItem.Visible := ContextValid;
@@ -1021,10 +1309,8 @@ begin
   ActionSelectDifferentFromReference.Enabled := (not Busy) and HasGroups;
   ActionSelectOtherGroupsSameFolder.Visible := SelectionContextValid;
   ActionSelectOtherGroupsDifferentFolder.Visible := SelectionContextValid;
-  ActionSelectOtherGroupsSameFolder.Enabled := (not Busy) and
-    SelectionContextValid;
-  ActionSelectOtherGroupsDifferentFolder.Enabled := (not Busy) and
-    SelectionContextValid;
+  ActionSelectOtherGroupsSameFolder.Enabled := (not Busy) and SelectionContextValid;
+  ActionSelectOtherGroupsDifferentFolder.Enabled := (not Busy) and SelectionContextValid;
   ContextSelectionSeparatorItem.Visible := SelectionContextValid;
   ActionEnsureUnselected.Enabled := (not Busy) and HasGroups and HasSelection;
   ActionClearSelections.Enabled := (not Busy) and HasSelection;
@@ -1042,16 +1328,13 @@ begin
       Exit(True);
 end;
 
-procedure TFormSession.SetSearchOptions(AQuality: Integer;
-  ARecursive: Boolean);
+procedure TFormSession.SetSearchOptions(AQuality: Integer; ARecursive: Boolean);
 var
   NewQuality: Integer;
   Changed: Boolean;
 begin
-  NewQuality := EnsureRange(AQuality, MinComparisonQuality,
-    MaxComparisonQuality);
-  Changed := (FComparisonQuality <> NewQuality) or
-    (FRecursiveSearch <> ARecursive);
+  NewQuality := EnsureRange(AQuality, MinComparisonQuality, MaxComparisonQuality);
+  Changed := (FComparisonQuality <> NewQuality) or (FRecursiveSearch <> ARecursive);
   FComparisonQuality := NewQuality;
   FRecursiveSearch := ARecursive;
   if Changed then
@@ -1092,8 +1375,7 @@ begin
     CaptureChecks;
     for Group in FGroups do
       for Member in Group.Members do
-        if not FileExists(Member.Info.FileName) and
-          not KnownMissing.ContainsKey(Member.Info.FileName) then
+        if not FileExists(Member.Info.FileName) and not KnownMissing.ContainsKey(Member.Info.FileName) then
         begin
           KnownMissing.Add(Member.Info.FileName, True);
           MissingFiles.Add(Member.Info.FileName);
@@ -1107,8 +1389,7 @@ begin
       if MissingFiles.Count = 1 then
         SetStatusMessage(rsRevalidationRemovedOne)
       else
-        SetStatusMessage(Format(rsRevalidationRemovedFmt,
-          [MissingFiles.Count]));
+        SetStatusMessage(Format(rsRevalidationRemovedFmt, [MissingFiles.Count]));
     end;
   finally
     try
@@ -1144,8 +1425,7 @@ begin
     if Assigned(Node) then
     begin
       Data := ResultsTree.GetNodeData(Node);
-      if Assigned(Data) and (Data.GroupIndex >= 0) and
-        (Data.GroupIndex < FGroups.Count) then
+      if Assigned(Data) and (Data.GroupIndex >= 0) and (Data.GroupIndex < FGroups.Count) then
       begin
         CurrentKind := Data.Kind;
         CurrentGroup := Data.GroupIndex;
@@ -1163,8 +1443,7 @@ begin
       for Offset := 1 to FGroups.Count do
       begin
         Candidate := CurrentGroup + Offset;
-        if (Candidate < FGroups.Count) and
-          GroupIsVisible(FGroups[Candidate]) then
+        if (Candidate < FGroups.Count) and GroupIsVisible(FGroups[Candidate]) then
         begin
           TargetGroup := Candidate;
           Break;
@@ -1184,8 +1463,7 @@ begin
       TargetGroupId := FGroups[TargetGroup].Id;
       if CurrentKind = nkFile then
       begin
-        TargetMember := EnsureRange(CurrentMember, 0,
-          High(FGroups[TargetGroup].Members));
+        TargetMember := EnsureRange(CurrentMember, 0, High(FGroups[TargetGroup].Members));
         TargetFile := FGroups[TargetGroup].Members[TargetMember].Info.FileName;
       end;
     end;
@@ -1204,9 +1482,8 @@ begin
       while Assigned(Node) do
       begin
         Data := ResultsTree.GetNodeData(Node);
-        if Assigned(Data) and (Data.Kind = nkGroup) and
-          (Data.GroupIndex >= 0) and (Data.GroupIndex < FGroups.Count) and
-          (FGroups[Data.GroupIndex].Id = TargetGroupId) then
+        if Assigned(Data) and (Data.Kind = nkGroup) and (Data.GroupIndex >= 0) and (Data.GroupIndex < FGroups.Count) and (FGroups[Data.GroupIndex].Id =
+          TargetGroupId) then
         begin
           TargetNode := Node;
           Break;
@@ -1255,12 +1532,10 @@ begin
   try
     try
       ExportResultsToFile(ExportExcelDialog.FileName);
-      SetStatusMessage(Format(rsExcelExportCompletedFmt,
-        [ExportExcelDialog.FileName]));
+      SetStatusMessage(Format(rsExcelExportCompletedFmt, [ExportExcelDialog.FileName]));
     except
       on E: Exception do
-        MessageDlg(Format(rsExcelExportErrorFmt, [sLineBreak, E.Message]),
-          mtError, [mbOK], 0);
+        MessageDlg(Format(rsExcelExportErrorFmt, [sLineBreak, E.Message]), mtError, [mbOK], 0);
     end;
   finally
     EndLongOperation;
@@ -1292,8 +1567,7 @@ begin
   Dialog := TFileOpenDialog.Create(Self);
   try
     Dialog.Title := rsAddFolderTitle;
-    Dialog.Options := [fdoPickFolders, fdoAllowMultiSelect,
-      fdoPathMustExist, fdoForceFileSystem];
+    Dialog.Options := [fdoPickFolders, fdoAllowMultiSelect, fdoPathMustExist, fdoForceFileSystem];
     if Dialog.Execute(Handle) then
     begin
       PathsMemo.Lines.BeginUpdate;
@@ -1303,8 +1577,7 @@ begin
           NormalizedPath := NormalizeFolder(Path);
           AlreadyPresent := False;
           for ExistingPath in PathsMemo.Lines do
-            if (Trim(ExistingPath) <> '') and
-              SameText(NormalizeFolder(ExistingPath), NormalizedPath) then
+            if (Trim(ExistingPath) <> '') and SameText(NormalizeFolder(ExistingPath), NormalizedPath) then
             begin
               AlreadyPresent := True;
               Break;
@@ -1322,7 +1595,6 @@ begin
   end;
 end;
 
-
 procedure TFormSession.PathsMemoChange(Sender: TObject);
 begin
   SetModified(True);
@@ -1333,7 +1605,8 @@ procedure TFormSession.ActionStartScanExecute(Sender: TObject);
 var
   Roots: TList<string>;
   Path, Root: string;
-  DistanceLimit, ThreadCount: Integer;
+  ThreadCount: Integer;
+  Thresholds: TComparisonThresholds;
 begin
   if Assigned(FWorker) then
     Exit;
@@ -1350,10 +1623,9 @@ begin
         end;
       if Roots.Count = 0 then
         raise EArgumentException.Create(rsFolderRequired);
-      DistanceLimit := ComparisonQualityToDistance(FComparisonQuality);
+      Thresholds := ComparisonQualityToThresholds(FComparisonQuality);
       ThreadCount := LoadApplicationThreadCount;
-      FWorker := TImageScan.Create(Roots.ToArray, FRecursiveSearch,
-        DistanceLimit, DefaultMaxRGBError, ThreadCount);
+      FWorker := TImageScan.Create(Roots.ToArray, FRecursiveSearch, Thresholds, ThreadCount);
     except
       on E: Exception do
       begin
@@ -1575,10 +1847,8 @@ begin
     if VisibleGroupCount = 0 then
       ResultsLabel.Caption := Format(rsNoGroupsFoundFmt, [Phase])
     else
-      ResultsLabel.Caption := Format(rsGroupsFoundFmt, [Phase,
-        VisibleGroupCount, VisibleFileCount]);
-    SetStatusMessage(Format(rsScanSummaryFmt, [Phase, Update.Scanned,
-      VisibleGroupCount, VisibleFileCount, Update.ErrorCount]));
+      ResultsLabel.Caption := Format(rsGroupsFoundFmt, [Phase, VisibleGroupCount, VisibleFileCount]);
+    SetStatusMessage(Format(rsScanSummaryFmt, [Phase, Update.Scanned, VisibleGroupCount, VisibleFileCount, Update.ErrorCount]));
     if not FClosePending and Assigned(ResultsTree.FocusedNode) then
       ShowNode(ResultsTree.FocusedNode);
     if FClosePending then
@@ -1587,13 +1857,9 @@ begin
   else if ActionStopScan.Enabled then
   begin
     if Update.TotalImages > 0 then
-      SetStatusMessage(Format(rsScanProgressFmt, [FWorker.ThreadCount,
-        Update.Scanned, Update.TotalImages, VisibleGroupCount,
-        Update.ErrorCount, Update.CurrentFile]))
+      SetStatusMessage(Format(rsScanProgressFmt, [FWorker.ThreadCount, Update.Scanned, Update.TotalImages, VisibleGroupCount, Update.ErrorCount, Update.CurrentFile]))
     else
-      SetStatusMessage(Format(rsScanProgressCalculatingFmt,
-        [FWorker.ThreadCount, Update.Scanned, VisibleGroupCount,
-        Update.ErrorCount, Update.CurrentFile]));
+      SetStatusMessage(Format(rsScanProgressCalculatingFmt, [FWorker.ThreadCount, Update.Scanned, VisibleGroupCount, Update.ErrorCount, Update.CurrentFile]));
   end;
 end;
 
@@ -1611,8 +1877,7 @@ begin
   if Data.Kind = nkGroup then
   begin
     if Column = 0 then
-      CellText := Format(rsGroupCaptionFmt,
-        [VisibleGroupOrdinal(Data.GroupIndex), Length(G.Members)]);
+      CellText := Format(rsGroupCaptionFmt, [VisibleGroupOrdinal(Data.GroupIndex), Length(G.Members)]);
     Exit;
   end;
   if (Data.MemberIndex < 0) or (Data.MemberIndex >= Length(G.Members)) then
@@ -1633,33 +1898,21 @@ begin
   end;
 end;
 
-procedure TFormSession.ResultsTreeGetImageIndex(Sender: TBaseVirtualTree; Node: PVirtualNode; Kind: TVTImageKind; Column: TColumnIndex; var Ghosted: Boolean; var
-  ImageIndex: System.UITypes.TImageIndex);
+procedure TFormSession.ResultsTreeGetImageIndex(Sender: TBaseVirtualTree; Node: PVirtualNode; Kind: TVTImageKind; Column: TColumnIndex; var Ghosted: Boolean;
+  var ImageIndex: System.UITypes.TImageIndex);
 var
   Data: PNodeData;
-  Member: TGroupMember;
-  ReferenceIndex: Integer;
 begin
   ImageIndex := -1;
   Ghosted := False;
-  if (Column <> 0) or not (Kind in [ikNormal, ikSelected]) or
-    not Assigned(ResultsTree.Images) then
+  if (Column <> 0) or not (Kind in [ikNormal, ikSelected]) or not Assigned(ResultsTree.Images) then
     Exit;
   Data := Sender.GetNodeData(Node);
-  if not Assigned(Data) or (Data.Kind <> nkFile) or
-    (Data.GroupIndex < 0) or (Data.GroupIndex >= FGroups.Count) or
-    (Data.MemberIndex < 0) or
-    (Data.MemberIndex >= Length(FGroups[Data.GroupIndex].Members)) then
+  if not Assigned(Data) or (Data.Kind <> nkFile) or (Data.GroupIndex < 0) or (Data.GroupIndex >= FGroups.Count) or (Data.MemberIndex < 0) or (Data.MemberIndex
+    >= Length(FGroups[Data.GroupIndex].Members)) then
     Exit;
-  Member := FGroups[Data.GroupIndex].Members[Data.MemberIndex];
-  ReferenceIndex := ReferenceMemberIndex(FGroups[Data.GroupIndex]);
-  if Member.IsReference then
-    ImageIndex := ResultsTree.Images.GetIndexByName('file-reference')
-  else if (ReferenceIndex >= 0) and (Member.ExactClass =
-    FGroups[Data.GroupIndex].Members[ReferenceIndex].ExactClass) then
-    ImageIndex := ResultsTree.Images.GetIndexByName('file-identical')
-  else
-    ImageIndex := ResultsTree.Images.GetIndexByName('file-different');
+  ImageIndex := ResultsTree.Images.GetIndexByName(
+    MemberIdentityImageName(Data.GroupIndex, Data.MemberIndex));
 end;
 
 procedure TFormSession.SortGroupsBySize(Ascending: Boolean);
@@ -1774,8 +2027,7 @@ begin
   end;
 end;
 
-function TFormSession.ResolveSelectionContext(out GroupIndex,
-  MemberIndex: Integer): Boolean;
+function TFormSession.ResolveSelectionContext(out GroupIndex, MemberIndex: Integer): Boolean;
 var
   G, M: Integer;
 begin
@@ -1786,8 +2038,7 @@ begin
     Exit;
   for G := 0 to FGroups.Count - 1 do
     for M := 0 to High(FGroups[G].Members) do
-      if SameText(FGroups[G].Members[M].Info.FileName,
-        FSelectionContextFileName) then
+      if SameText(FGroups[G].Members[M].Info.FileName, FSelectionContextFileName) then
       begin
         GroupIndex := G;
         MemberIndex := M;
@@ -1812,15 +2063,12 @@ begin
   RefreshActionStates;
 end;
 
-procedure TFormSession.ShowSelectionMenuAt(const ScreenPoint: TPoint;
-  ContextGroup, ContextMember: Integer);
+procedure TFormSession.ShowSelectionMenuAt(const ScreenPoint: TPoint; ContextGroup, ContextMember: Integer);
 begin
   FSelectionContextFileName := '';
-  if Assigned(FGroups) and (ContextGroup >= 0) and
-    (ContextGroup < FGroups.Count) and (ContextMember >= 0) and
-    (ContextMember < Length(FGroups[ContextGroup].Members)) then
-    FSelectionContextFileName :=
-      FGroups[ContextGroup].Members[ContextMember].Info.FileName;
+  if Assigned(FGroups) and (ContextGroup >= 0) and (ContextGroup < FGroups.Count) and (ContextMember >= 0) and (ContextMember < Length(FGroups[ContextGroup].Members))
+    then
+    FSelectionContextFileName := FGroups[ContextGroup].Members[ContextMember].Info.FileName;
   RefreshActionStates;
   FSelectionMenuHasFileContext := True;
   try
@@ -1832,9 +2080,7 @@ begin
   end;
 end;
 
-procedure TFormSession.ResultsTreeMouseWheel(Sender: TObject;
-  Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint;
-  var Handled: Boolean);
+procedure TFormSession.ResultsTreeMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 begin
   Handled := False;
   if not (ssShift in Shift) or (WheelDelta = 0) then
@@ -1846,8 +2092,7 @@ begin
     Handled := NavigateToAdjacentGroup(-1);
 end;
 
-procedure TFormSession.ResultsTreeKeyDown(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
+procedure TFormSession.ResultsTreeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if not (ssShift in Shift) then
     Exit;
@@ -1897,8 +2142,7 @@ begin
   ResultsTree.ScrollIntoView(TargetNode, False);
 end;
 
-procedure TFormSession.ResultsTreeMouseDown(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Integer);
+procedure TFormSession.ResultsTreeMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   Node: PVirtualNode;
   Data: PNodeData;
@@ -2015,8 +2259,7 @@ begin
   try
     for Group in FGroups do
       for Member in Group.Members do
-        if FChecked.TryGetValue(Member.Info.FileName, IsChecked) and IsChecked and
-          (Selected.IndexOf(Member.Info.FileName) < 0) then
+        if FChecked.TryGetValue(Member.Info.FileName, IsChecked) and IsChecked and (Selected.IndexOf(Member.Info.FileName) < 0) then
           Selected.Add(Member.Info.FileName);
     Result := Selected.ToArray;
   finally
@@ -2024,8 +2267,7 @@ begin
   end;
 end;
 
-procedure TFormSession.UpdateMovedFiles(
-  const MovedFiles: TDictionary<string, string>);
+procedure TFormSession.UpdateMovedFiles(const MovedFiles: TDictionary<string, string>);
 var
   Group: TImageGroup;
   G, M: Integer;
@@ -2091,11 +2333,9 @@ begin
         end;
         RemoveFilesFromSession(Recycled.ToArray);
         UpdateResultsCaption;
-        SetStatusMessage(Format(rsRecycleSummaryFmt,
-          [Recycled.Count, Failures]));
+        SetStatusMessage(Format(rsRecycleSummaryFmt, [Recycled.Count, Failures]));
         if Failures > 0 then
-          MessageDlg(Format(rsRecycleFailuresFmt, [Failures, sLineBreak]),
-            mtWarning, [mbOK], 0);
+          MessageDlg(Format(rsRecycleFailuresFmt, [Failures, sLineBreak]), mtWarning, [mbOK], 0);
       finally
         FDeleting := False;
         ResultsTree.Enabled := True;
@@ -2126,9 +2366,7 @@ begin
   if not MoveFolderDialog.Execute(Handle) then
     Exit;
   DestinationRoot := MoveFolderDialog.FileName;
-  if MessageDlg(Format(rsMoveConfirmFmt,
-    [Length(Selected), DestinationRoot]), mtConfirmation,
-    [mbYes, mbNo], 0) <> mrYes then
+  if MessageDlg(Format(rsMoveConfirmFmt, [Length(Selected), DestinationRoot]), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
     Exit;
 
   BeginLongOperation;
@@ -2144,8 +2382,7 @@ begin
       for SourceFile in Selected do
       begin
         SetStatusMessage(Format(rsMovingToFolderFmt, [SourceFile]));
-        if MoveFilePreservingStructure(SourceFile, SearchRoot,
-          DestinationRoot, DestinationFile, ErrorText) then
+        if MoveFilePreservingStructure(SourceFile, SearchRoot, DestinationRoot, DestinationFile, ErrorText) then
           MovedFiles.Add(SourceFile, DestinationFile)
         else
         begin
@@ -2155,11 +2392,9 @@ begin
       end;
       UpdateMovedFiles(MovedFiles);
       UpdateResultsCaption;
-      SetStatusMessage(Format(rsMoveSummaryFmt,
-        [MovedFiles.Count, Failures]));
+      SetStatusMessage(Format(rsMoveSummaryFmt, [MovedFiles.Count, Failures]));
       if Failures > 0 then
-        MessageDlg(Format(rsMoveFailuresFmt, [Failures, sLineBreak]),
-          mtWarning, [mbOK], 0);
+        MessageDlg(Format(rsMoveFailuresFmt, [Failures, sLineBreak]), mtWarning, [mbOK], 0);
     finally
       FDeleting := False;
       ResultsTree.Enabled := True;
@@ -2219,13 +2454,11 @@ begin
   for M := 0 to High(Group.Members) do
     Group.Members[M].Metrics := Default(TComparison);
   try
-    ReferenceSignature := LoadSignature(
-      Group.Members[ReferenceIndex].Info.FileName);
+    ReferenceSignature := LoadSignature(Group.Members[ReferenceIndex].Info.FileName);
   except
     on E: Exception do
     begin
-      FErrors.Add(Group.Members[ReferenceIndex].Info.FileName + ': ' +
-        E.Message);
+      FErrors.Add(Group.Members[ReferenceIndex].Info.FileName + ': ' + E.Message);
       Exit;
     end;
   end;
@@ -2239,8 +2472,7 @@ begin
     end;
     try
       MemberSignature := LoadSignature(Group.Members[M].Info.FileName);
-      StructuralMetrics(ReferenceSignature, MemberSignature,
-        Group.Members[M].Metrics);
+      StructuralMetrics(ReferenceSignature, MemberSignature, Group.Members[M].Metrics);
     except
       on E: Exception do
         FErrors.Add(Group.Members[M].Info.FileName + ': ' + E.Message);
@@ -2305,9 +2537,8 @@ begin
   end;
 end;
 
-function NativeSHOpenFolderAndSelectItems(pidlFolder: PItemIDList;
-  cidl: UINT; apidl: Pointer; dwFlags: DWORD): HRESULT; stdcall;
-  external 'shell32.dll' name 'SHOpenFolderAndSelectItems';
+function NativeSHOpenFolderAndSelectItems(pidlFolder: PItemIDList; cidl: UINT; apidl: Pointer; dwFlags: DWORD): HRESULT; stdcall; external 'shell32.dll' name
+  'SHOpenFolderAndSelectItems';
 
 function OpenFolderAndSelectFile(const FileName: string): HRESULT;
 var
@@ -2334,8 +2565,7 @@ begin
     if not ILRemoveLastID(FolderPidl) then
       Exit(E_FAIL);
     ChildPidls[0] := ChildPidl;
-    Result := NativeSHOpenFolderAndSelectItems(FolderPidl, Length(ChildPidls),
-      @ChildPidls[0], 0);
+    Result := NativeSHOpenFolderAndSelectItems(FolderPidl, Length(ChildPidls), @ChildPidls[0], 0);
   finally
     if Assigned(ChildPidl) then
       ILFree(ChildPidl);
@@ -2356,8 +2586,7 @@ begin
   try
     if FDeleting or not ResolveSelectionContext(GroupIndex, MemberIndex) then
       Exit;
-    Folder := ExtractFilePath(
-      ExpandFileName(FGroups[GroupIndex].Members[MemberIndex].Info.FileName));
+    Folder := ExtractFilePath(ExpandFileName(FGroups[GroupIndex].Members[MemberIndex].Info.FileName));
     if not DirectoryExists(Folder) then
     begin
       MessageDlg(Format(rsFolderNotFoundFmt, [Folder]), mtError, [mbOK], 0);
@@ -2372,8 +2601,7 @@ begin
   end;
 end;
 
-procedure TFormSession.PreviewContextPopup(Sender: TObject; MousePos: TPoint;
-  var Handled: Boolean);
+procedure TFormSession.PreviewContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
 var
   Card: TPreviewCard;
   ScreenPoint: TPoint;
@@ -2385,8 +2613,8 @@ begin
     Exit;
   end;
   for Card in FPreviewCards do
-    if (Sender = Card.Image) or (Sender = Card.Caption) or
-      (Sender = Card.Panel) then
+    if (Sender = Card.Image) or (Sender = Card.IdentityIcon) or
+      (Sender = Card.Caption) or (Sender = Card.Panel) then
     begin
       if (MousePos.X = -1) and (MousePos.Y = -1) then
         ScreenPoint := Card.Image.ClientToScreen(Point(0, 0))
@@ -2414,8 +2642,7 @@ begin
     end;
     OpenResult := OpenFolderAndSelectFile(FileName);
     if Failed(OpenResult) then
-      MessageDlg(Format(rsExplorerOpenFailedFmt,
-        [Cardinal(OpenResult)]), mtError, [mbOK], 0);
+      MessageDlg(Format(rsExplorerOpenFailedFmt, [Cardinal(OpenResult)]), mtError, [mbOK], 0);
   finally
     FSelectionContextFileName := '';
     RefreshActionStates;
@@ -2488,8 +2715,7 @@ begin
   end;
 end;
 
-procedure TFormSession.ApplyGroupSelection(
-  Criterion: TGroupSelectionCriterion);
+procedure TFormSession.ApplyGroupSelection(Criterion: TGroupSelectionCriterion);
 var
   G, M, ReferenceIndex, ReferenceClass: Integer;
   SelectMember: Boolean;
@@ -2513,15 +2739,12 @@ begin
           gscAllExceptReference:
             SelectMember := M <> ReferenceIndex;
           gscIdenticalToReference:
-            SelectMember := (M <> ReferenceIndex) and
-              (FGroups[G].Members[M].ExactClass = ReferenceClass);
+            SelectMember := (M <> ReferenceIndex) and (FGroups[G].Members[M].ExactClass = ReferenceClass);
           gscDifferentFromReference:
-            SelectMember := (M <> ReferenceIndex) and
-              (FGroups[G].Members[M].ExactClass <> ReferenceClass);
+            SelectMember := (M <> ReferenceIndex) and (FGroups[G].Members[M].ExactClass <> ReferenceClass);
         end;
         if SelectMember then
-          FChecked.AddOrSetValue(
-            FGroups[G].Members[M].Info.FileName, True);
+          FChecked.AddOrSetValue(FGroups[G].Members[M].Info.FileName, True);
       end;
     end;
     BuildTree(False, FocusFile);
@@ -2541,8 +2764,7 @@ begin
     Exit;
   BeginLongOperation;
   try
-    ContextFolder := ExcludeTrailingPathDelimiter(ExpandFileName(
-      ExtractFilePath(FGroups[ContextGroup].Members[M].Info.FileName)));
+    ContextFolder := ExcludeTrailingPathDelimiter(ExpandFileName(ExtractFilePath(FGroups[ContextGroup].Members[M].Info.FileName)));
     FocusFile := FocusedFileName;
     CaptureChecks;
     FChecked.Clear;
@@ -2552,11 +2774,9 @@ begin
         Continue;
       for M := 0 to High(FGroups[G].Members) do
       begin
-        CandidateFolder := ExcludeTrailingPathDelimiter(ExpandFileName(
-          ExtractFilePath(FGroups[G].Members[M].Info.FileName)));
+        CandidateFolder := ExcludeTrailingPathDelimiter(ExpandFileName(ExtractFilePath(FGroups[G].Members[M].Info.FileName)));
         if SameText(CandidateFolder, ContextFolder) = SameFolder then
-          FChecked.AddOrSetValue(
-            FGroups[G].Members[M].Info.FileName, True);
+          FChecked.AddOrSetValue(FGroups[G].Members[M].Info.FileName, True);
       end;
     end;
     BuildTree(False, FocusFile);
@@ -2631,8 +2851,7 @@ begin
   end;
 end;
 
-procedure TFormSession.ActionSelectOtherGroupsDifferentFolderExecute(
-  Sender: TObject);
+procedure TFormSession.ActionSelectOtherGroupsDifferentFolderExecute(Sender: TObject);
 begin
   try
     ApplyFolderSelection(False);
@@ -2708,9 +2927,7 @@ begin
   if FUpdatingTree or not Assigned(Node) then
     Exit;
   Data := Sender.GetNodeData(Node);
-  if Assigned(Data) and (Data.Kind = nkFile) and
-    (Data.GroupIndex < FGroups.Count) and
-    (Data.MemberIndex < Length(FGroups[Data.GroupIndex].Members)) then
+  if Assigned(Data) and (Data.Kind = nkFile) and (Data.GroupIndex < FGroups.Count) and (Data.MemberIndex < Length(FGroups[Data.GroupIndex].Members)) then
   begin
     FileName := FGroups[Data.GroupIndex].Members[Data.MemberIndex].Info.FileName;
     WasChecked := False;
@@ -2762,8 +2979,7 @@ begin
       MemberIndex := 0
     else
       MemberIndex := Data.MemberIndex;
-    if (FSelectedGroup <> GroupIndex) or
-      (FPreviewMemberCount <> Length(G.Members)) then
+    if (FSelectedGroup <> GroupIndex) or (FPreviewMemberCount <> Length(G.Members)) then
     begin
       FSelectedGroup := GroupIndex;
       BuildPreviews(GroupIndex)
@@ -2801,8 +3017,7 @@ begin
   if ReferenceIndex >= 0 then
   begin
     ReferenceFile := Group.Members[ReferenceIndex].Info.FileName;
-    if (not FMetricReferences.TryGetValue(Group.Id, CachedReference)) or
-      (not SameText(CachedReference, ReferenceFile)) then
+    if (not FMetricReferences.TryGetValue(Group.Id, CachedReference)) or (not SameText(CachedReference, ReferenceFile)) then
     begin
       RecalculateReferenceMetrics(Group);
       FGroups[GroupIndex] := Group;
@@ -2816,6 +3031,9 @@ begin
     Card.Image.Cursor := crHandPoint;
     Card.Image.OnClick := PreviewImageClick;
     Card.Image.OnContextPopup := PreviewContextPopup;
+    Card.IdentityIcon.Cursor := crHandPoint;
+    Card.IdentityIcon.OnClick := PreviewImageClick;
+    Card.IdentityIcon.OnContextPopup := PreviewContextPopup;
     Card.Caption.OnContextPopup := PreviewContextPopup;
     Card.Panel.OnContextPopup := PreviewContextPopup;
     FPreviewCards.Add(Card);
@@ -2838,7 +3056,8 @@ begin
   end;
   Card := nil;
   for I := 0 to FPreviewCards.Count - 1 do
-    if FPreviewCards[I].Image = Sender then
+    if (FPreviewCards[I].Image = Sender) or
+      (FPreviewCards[I].IdentityIcon = Sender) then
     begin
       Card := FPreviewCards[I];
       Break;
@@ -2858,6 +3077,7 @@ begin
   FFullSizeForm.OnKeyDown := FullSizeKeyDown;
   FFullSizeForm.OnMouseMove := FullSizeImageMouseMove;
   FFullSizeForm.OnMouseUp := FullSizeImageMouseUp;
+  FFullSizeForm.OnMouseWheel := FullSizeMouseWheel;
   FFullSizeForm.Position := poDesigned;
 
   FFullSizeView := TFullSizeView.Create(FFullSizeForm);
@@ -2866,13 +3086,15 @@ begin
   FFullSizeView.OnMouseDown := FullSizeImageMouseDown;
   FFullSizeView.OnMouseMove := FullSizeImageMouseMove;
   FFullSizeView.OnMouseUp := FullSizeImageMouseUp;
-  FFullSizeView.Picture.Assign(Card.Image.Picture);
-  FFullSizeView.Hint := Card.Caption.Hint;
+  FFullSizeView.OnMouseWheel := FullSizeMouseWheel;
 
   Bounds := Monitor.BoundsRect;
   FFullSizeForm.SetBounds(Bounds.Left, Bounds.Top, Bounds.Width, Bounds.Height);
-  SetFullSizeMode((FFullSizeView.Picture.Width <= FFullSizeForm.ClientWidth) and
-    (FFullSizeView.Picture.Height <= FFullSizeForm.ClientHeight));
+  if not DisplayFullSizeMember(I, False) then
+  begin
+    CloseFullSize(False);
+    Exit;
+  end;
   FFullSizeForm.Show;
   FFullSizeForm.BringToFront;
   FFullSizeForm.SetFocus;
@@ -2885,6 +3107,7 @@ begin
   Form := FFullSizeForm;
   if not Assigned(Form) or FFullSizeClosing then
     Exit;
+  FFullSizeMemberIndex := -1;
   FPanning := False;
   ReleaseCapture;
   Form.Hide;
@@ -2901,14 +3124,273 @@ begin
   end;
 end;
 
+function TFormSession.MemberRelationship(GroupIndex,
+  MemberIndex: Integer): TImageRelationship;
+var
+  Group: TImageGroup;
+  ReferenceIndex: Integer;
+begin
+  Result := irSimilar;
+  if (GroupIndex < 0) or (GroupIndex >= FGroups.Count) then
+    Exit;
+  Group := FGroups[GroupIndex];
+  if (MemberIndex < 0) or (MemberIndex >= Length(Group.Members)) then
+    Exit;
+  if Group.Members[MemberIndex].IsReference then
+    Exit(irReference);
+  ReferenceIndex := ReferenceMemberIndex(Group);
+  if (ReferenceIndex >= 0) and
+    (Group.Members[MemberIndex].ExactClass =
+      Group.Members[ReferenceIndex].ExactClass) then
+    Result := irIdentical;
+end;
+
+function TFormSession.MemberClassificationText(GroupIndex,
+  MemberIndex: Integer): string;
+begin
+  case MemberRelationship(GroupIndex, MemberIndex) of
+    irReference:
+      Result := rsFullSizeReference;
+    irIdentical:
+      Result := rsFullSizeIdentical;
+  else
+    Result := rsFullSizeSimilar;
+  end;
+end;
+
+function TFormSession.MemberIdentityImageName(GroupIndex,
+  MemberIndex: Integer): string;
+begin
+  case MemberRelationship(GroupIndex, MemberIndex) of
+    irReference:
+      Result := 'file-reference';
+    irIdentical:
+      Result := 'file-identical';
+  else
+    Result := 'file-different';
+  end;
+end;
+
+procedure TFormSession.UpdatePreviewIdentityIcon(Card: TPreviewCard;
+  GroupIndex, MemberIndex: Integer);
+var
+  ImageIndex: Integer;
+begin
+  Card.IdentityIcon.Visible := False;
+  Card.IdentityIcon.Images := nil;
+  Card.IdentityIcon.ImageIndex := -1;
+  if not Assigned(ResultsTree.Images) then
+    Exit;
+  ImageIndex := ResultsTree.Images.GetIndexByName(
+    MemberIdentityImageName(GroupIndex, MemberIndex));
+  if ImageIndex < 0 then
+    Exit;
+
+  Card.IdentityIcon.Images := ResultsTree.Images;
+  Card.IdentityIcon.ImageIndex := ImageIndex;
+  Card.IdentityIcon.SetBounds(0, 0, ResultsTree.Images.Width,
+    ResultsTree.Images.Height);
+  Card.IdentityIcon.Hint := MemberClassificationText(GroupIndex, MemberIndex);
+  Card.IdentityIcon.Visible := True;
+  Card.IdentityIcon.BringToFront;
+end;
+
+procedure TFormSession.PositionPreviewIdentityIcon(Card: TPreviewCard);
+var
+  IconHeight, IconLeft, IconTop, IconWidth, Inset, RenderHeight,
+    RenderWidth: Integer;
+  PictureRect: TRect;
+  Scale: Double;
+begin
+  if not Assigned(Card) or (Card.Image.Width <= 0) or
+    (Card.Image.Height <= 0) then
+    Exit;
+  Inset := MulDiv(6, CurrentPPI, 96);
+  PictureRect := Rect(Card.Image.Left, Card.Image.Top,
+    Card.Image.Left + Card.Image.Width, Card.Image.Top + Card.Image.Height);
+  if Assigned(Card.Image.Picture.Graphic) and
+    not Card.Image.Picture.Graphic.Empty and
+    (Card.Image.Picture.Width > 0) and (Card.Image.Picture.Height > 0) then
+  begin
+    Scale := Min(Card.Image.Width / Card.Image.Picture.Width,
+      Card.Image.Height / Card.Image.Picture.Height);
+    RenderWidth := Max(1, Round(Card.Image.Picture.Width * Scale));
+    RenderHeight := Max(1, Round(Card.Image.Picture.Height * Scale));
+    PictureRect := Rect(
+      Card.Image.Left + (Card.Image.Width - RenderWidth) div 2,
+      Card.Image.Top + (Card.Image.Height - RenderHeight) div 2,
+      Card.Image.Left + (Card.Image.Width + RenderWidth) div 2,
+      Card.Image.Top + (Card.Image.Height + RenderHeight) div 2);
+  end;
+
+  if not Card.IdentityIcon.Visible or
+    not Assigned(Card.IdentityIcon.Images) then
+    Exit;
+  IconWidth := Min(Card.IdentityIcon.Images.Width,
+    Max(1, PictureRect.Width));
+  IconHeight := Min(Card.IdentityIcon.Images.Height,
+    Max(1, PictureRect.Height));
+  IconLeft := PictureRect.Left +
+    Min(Inset, Max(0, PictureRect.Width - IconWidth));
+  IconTop := PictureRect.Top +
+    Min(Inset, Max(0, PictureRect.Height - IconHeight));
+  Card.IdentityIcon.SetBounds(IconLeft, IconTop, IconWidth, IconHeight);
+  Card.IdentityIcon.BringToFront;
+end;
+
+function TFormSession.DisplayFullSizeMember(MemberIndex: Integer; PreserveExplicitNativeMode: Boolean): Boolean;
+var
+  Card: TPreviewCard;
+  ClassificationText, InfoText: string;
+  NativeSize: Boolean;
+begin
+  Result := False;
+  if not Assigned(FFullSizeForm) or not Assigned(FFullSizeView) or (FSelectedGroup < 0) or (FSelectedGroup >= FGroups.Count) or (MemberIndex < 0) or (MemberIndex
+    >= FPreviewCards.Count) then
+    Exit;
+  Card := FPreviewCards[MemberIndex];
+  if (Card.MemberIndex < 0) or (Card.MemberIndex >= Length(FGroups[FSelectedGroup].Members)) then
+    Exit;
+  if not Assigned(Card.Image.Picture.Graphic) or Card.Image.Picture.Graphic.Empty then
+    Exit;
+
+  // A native view of an oversized image is an explicit zoom choice. Preserve
+  // that choice while navigating; native display of a small image is simply
+  // its normal initial mode and must not force the next large image to zoom.
+  NativeSize := PreserveExplicitNativeMode and FFullSizeNative and ((FFullSizeView.Picture.Width > FFullSizeForm.ClientWidth) or (FFullSizeView.Picture.Height >
+    FFullSizeForm.ClientHeight));
+
+  FFullSizeMemberIndex := MemberIndex;
+  FFullSizeView.Picture.Assign(Card.Image.Picture);
+  FFullSizeView.Hint := Card.Caption.Hint;
+  FFullSizeForm.Caption := Card.Caption.Hint;
+  FSelectedMember := Card.MemberIndex;
+  UpdatePreviewSelection;
+
+  NativeSize := NativeSize or ((FFullSizeView.Picture.Width <= FFullSizeForm.ClientWidth) and (FFullSizeView.Picture.Height <= FFullSizeForm.ClientHeight));
+  SetFullSizeMode(NativeSize);
+  ClassificationText := MemberClassificationText(FSelectedGroup,
+    Card.MemberIndex);
+  InfoText := Format(rsFullSizePositionFmt,
+    [VisibleGroupOrdinal(FSelectedGroup), Card.MemberIndex + 1,
+     Length(FGroups[FSelectedGroup].Members), ClassificationText]) +
+    sLineBreak + Card.InfoText;
+  FFullSizeView.ShowImageInfoOverlay(InfoText);
+  Result := True;
+end;
+
+function TFormSession.NavigateFullSize(Direction: Integer): Boolean;
+var
+  Candidate: Integer;
+begin
+  Result := False;
+  if not Assigned(FFullSizeForm) or (Direction = 0) then
+    Exit;
+  Candidate := FFullSizeMemberIndex + Direction;
+  while (Candidate >= 0) and (Candidate < FPreviewCards.Count) do
+  begin
+    if DisplayFullSizeMember(Candidate, True) then
+      Exit(True);
+    Inc(Candidate, Direction);
+  end;
+end;
+
+function TFormSession.NavigateFullSizeGroup(Direction: Integer): Boolean;
+var
+  Data: PNodeData;
+  I, PreviousGroup, TargetGroup: Integer;
+  Node: PVirtualNode;
+begin
+  Result := False;
+  if not Assigned(FFullSizeForm) or (Direction = 0) then
+    Exit;
+
+  PreviousGroup := FSelectedGroup;
+  NavigateToAdjacentGroup(Direction);
+  Node := ResultsTree.FocusedNode;
+  if not Assigned(Node) then
+    Exit;
+  Data := ResultsTree.GetNodeData(Node);
+  if not Assigned(Data) then
+    Exit;
+  TargetGroup := Data.GroupIndex;
+  if (TargetGroup < 0) or (TargetGroup >= FGroups.Count) or (TargetGroup = PreviousGroup) then
+    Exit;
+
+  // Virtual TreeView normally fires OnChange immediately. Keep the viewer
+  // independent from that implementation detail and update previews here if
+  // a delayed change notification has not done so yet.
+  if FSelectedGroup <> TargetGroup then
+    ShowNode(Node);
+  FFullSizeMemberIndex := -1;
+  for I := 0 to FPreviewCards.Count - 1 do
+    if DisplayFullSizeMember(I, True) then
+      Exit(True);
+end;
+
+procedure TFormSession.ToggleFullSizeSelection;
+var
+  Card: TPreviewCard;
+  Data: PNodeData;
+  FileName, OverlayText: string;
+  IsChecked, PreviousUpdatingTree: Boolean;
+  MemberIndex: Integer;
+  Node: PVirtualNode;
+begin
+  if not Assigned(FFullSizeView) or (FSelectedGroup < 0) or (FSelectedGroup >= FGroups.Count) or (FFullSizeMemberIndex < 0) or (FFullSizeMemberIndex >=
+    FPreviewCards.Count) then
+    Exit;
+  Card := FPreviewCards[FFullSizeMemberIndex];
+  MemberIndex := Card.MemberIndex;
+  if (MemberIndex < 0) or (MemberIndex >= Length(FGroups[FSelectedGroup].Members)) then
+    Exit;
+
+  FileName := FGroups[FSelectedGroup].Members[MemberIndex].Info.FileName;
+  IsChecked := False;
+  FChecked.TryGetValue(FileName, IsChecked);
+  IsChecked := not IsChecked;
+  FChecked.AddOrSetValue(FileName, IsChecked);
+
+  // Keep the tree checkbox synchronized without running the checked-event
+  // bookkeeping a second time.
+  PreviousUpdatingTree := FUpdatingTree;
+  FUpdatingTree := True;
+  try
+    Node := ResultsTree.GetFirst;
+    while Assigned(Node) do
+    begin
+      Data := ResultsTree.GetNodeData(Node);
+      if Assigned(Data) and (Data.Kind = nkFile) and (Data.GroupIndex = FSelectedGroup) and (Data.MemberIndex = MemberIndex) then
+      begin
+        if IsChecked then
+          ResultsTree.CheckState[Node] := csCheckedNormal
+        else
+          ResultsTree.CheckState[Node] := csUncheckedNormal;
+        Break;
+      end;
+      Node := ResultsTree.GetNext(Node);
+    end;
+  finally
+    FUpdatingTree := PreviousUpdatingTree;
+  end;
+
+  SetModified(True);
+  RefreshActionStates;
+  UpdateCheckedSizeStatus;
+  if IsChecked then
+    OverlayText := rsFullSizeFileSelected
+  else
+    OverlayText := rsFullSizeFileDeselected;
+  FFullSizeView.ShowSelectionOverlay(OverlayText, FullSizeOverlayDurationMs);
+end;
+
 procedure TFormSession.SetFullSizeMode(NativeSize: Boolean);
 var
   Scale: Double;
   DisplayWidth, DisplayHeight: Integer;
 begin
-  if not Assigned(FFullSizeForm) or not Assigned(FFullSizeView) or
-    not Assigned(FFullSizeView.Picture.Graphic) or
-    (FFullSizeView.Picture.Width <= 0) or (FFullSizeView.Picture.Height <= 0) then
+  if not Assigned(FFullSizeForm) or not Assigned(FFullSizeView) or not Assigned(FFullSizeView.Picture.Graphic) or (FFullSizeView.Picture.Width <= 0) or (FFullSizeView.Picture.Height
+    <= 0) then
     Exit;
   FFullSizeNative := NativeSize;
   if NativeSize then
@@ -2918,21 +3400,16 @@ begin
   end
   else
   begin
-    Scale := Min(FFullSizeForm.ClientWidth / FFullSizeView.Picture.Width,
-      FFullSizeForm.ClientHeight / FFullSizeView.Picture.Height);
+    Scale := Min(FFullSizeForm.ClientWidth / FFullSizeView.Picture.Width, FFullSizeForm.ClientHeight / FFullSizeView.Picture.Height);
     DisplayWidth := Max(1, Round(FFullSizeView.Picture.Width * Scale));
     DisplayHeight := Max(1, Round(FFullSizeView.Picture.Height * Scale));
   end;
-  FFullSizeView.SetImageBounds(
-    (FFullSizeForm.ClientWidth - DisplayWidth) div 2,
-    (FFullSizeForm.ClientHeight - DisplayHeight) div 2,
-    DisplayWidth, DisplayHeight);
+  FFullSizeView.SetImageBounds((FFullSizeForm.ClientWidth - DisplayWidth) div 2, (FFullSizeForm.ClientHeight - DisplayHeight) div 2, DisplayWidth, DisplayHeight);
   if not NativeSize and FZoomCursorAvailable then
     FFullSizeView.Cursor := crImageZoomIn
   else if not NativeSize then
     FFullSizeView.Cursor := crHandPoint
-  else if NativeSize and ((DisplayWidth > FFullSizeForm.ClientWidth) or
-    (DisplayHeight > FFullSizeForm.ClientHeight)) then
+  else if NativeSize and ((DisplayWidth > FFullSizeForm.ClientWidth) or (DisplayHeight > FFullSizeForm.ClientHeight)) then
     FFullSizeView.Cursor := crSizeAll
   else
     FFullSizeView.Cursor := crHandPoint;
@@ -2940,10 +3417,54 @@ end;
 
 procedure TFormSession.FullSizeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
-  if Key = VK_ESCAPE then
+  case Key of
+    VK_ESCAPE:
+      begin
+        Key := 0;
+        CloseFullSize(True);
+      end;
+    VK_LEFT:
+      begin
+        Key := 0;
+        if ssShift in Shift then
+          NavigateFullSizeGroup(-1)
+        else
+          NavigateFullSize(-1);
+      end;
+    VK_RIGHT:
+      begin
+        Key := 0;
+        if ssShift in Shift then
+          NavigateFullSizeGroup(1)
+        else
+          NavigateFullSize(1);
+      end;
+    VK_SPACE:
+      begin
+        Key := 0;
+        ToggleFullSizeSelection;
+      end;
+  end;
+end;
+
+procedure TFormSession.FullSizeMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  if not Assigned(FFullSizeForm) or (WheelDelta = 0) then
+    Exit;
+  Handled := True;
+  if WheelDelta > 0 then
   begin
-    Key := 0;
-    CloseFullSize(True);
+    if ssShift in Shift then
+      NavigateFullSizeGroup(-1)
+    else
+      NavigateFullSize(-1);
+  end
+  else
+  begin
+    if ssShift in Shift then
+      NavigateFullSizeGroup(1)
+    else
+      NavigateFullSize(1);
   end;
 end;
 
@@ -2955,6 +3476,7 @@ begin
     FFullSizeView := nil;
     FFullSizeClosing := False;
     FFullSizeNative := False;
+    FFullSizeMemberIndex := -1;
   end;
 end;
 
@@ -2965,10 +3487,8 @@ end;
 
 function TFormSession.FullSizeImageContains(X, Y: Integer): Boolean;
 begin
-  Result := Assigned(FFullSizeView) and
-    PtInRect(Rect(FFullSizeView.ImageLeft, FFullSizeView.ImageTop,
-      FFullSizeView.ImageLeft + FFullSizeView.ImageWidth,
-      FFullSizeView.ImageTop + FFullSizeView.ImageHeight), Point(X, Y));
+  Result := Assigned(FFullSizeView) and PtInRect(Rect(FFullSizeView.ImageLeft, FFullSizeView.ImageTop, FFullSizeView.ImageLeft + FFullSizeView.ImageWidth,
+    FFullSizeView.ImageTop + FFullSizeView.ImageHeight), Point(X, Y));
 end;
 
 procedure TFormSession.SetFullSizeImagePosition(ALeft, ATop: Integer);
@@ -2978,13 +3498,11 @@ begin
   if FFullSizeView.ImageWidth <= FFullSizeForm.ClientWidth then
     ALeft := (FFullSizeForm.ClientWidth - FFullSizeView.ImageWidth) div 2
   else
-    ALeft := EnsureRange(ALeft,
-      FFullSizeForm.ClientWidth - FFullSizeView.ImageWidth, 0);
+    ALeft := EnsureRange(ALeft, FFullSizeForm.ClientWidth - FFullSizeView.ImageWidth, 0);
   if FFullSizeView.ImageHeight <= FFullSizeForm.ClientHeight then
     ATop := (FFullSizeForm.ClientHeight - FFullSizeView.ImageHeight) div 2
   else
-    ATop := EnsureRange(ATop,
-      FFullSizeForm.ClientHeight - FFullSizeView.ImageHeight, 0);
+    ATop := EnsureRange(ATop, FFullSizeForm.ClientHeight - FFullSizeView.ImageHeight, 0);
   FFullSizeView.SetPosition(ALeft, ATop);
 end;
 
@@ -3021,8 +3539,7 @@ begin
   GetCursorPos(Current);
   DX := Current.X - FPanStart.X;
   DY := Current.Y - FPanStart.Y;
-  if (Abs(DX) > MulDiv(3, CurrentPPI, 96)) or
-    (Abs(DY) > MulDiv(3, CurrentPPI, 96)) then
+  if (Abs(DX) > MulDiv(3, CurrentPPI, 96)) or (Abs(DY) > MulDiv(3, CurrentPPI, 96)) then
     FPanMoved := True;
   if FFullSizeNative then
     SetFullSizeImagePosition(FPanImageStart.X + DX, FPanImageStart.Y + DY);
@@ -3051,38 +3568,32 @@ end;
 
 function TFormSession.FullSizeUsesNativeDimensions: Boolean;
 begin
-  Result := Assigned(FFullSizeView) and FFullSizeNative and
-    (FFullSizeView.ImageWidth = FFullSizeView.Picture.Width) and
-    (FFullSizeView.ImageHeight = FFullSizeView.Picture.Height);
+  Result := Assigned(FFullSizeView) and FFullSizeNative and (FFullSizeView.ImageWidth = FFullSizeView.Picture.Width) and (FFullSizeView.ImageHeight =
+    FFullSizeView.Picture.Height);
 end;
 
 function TFormSession.FullSizeUsesZoomCursor: Boolean;
 begin
-  Result := Assigned(FFullSizeView) and not FFullSizeNative and
-    FZoomCursorAvailable and (FFullSizeView.Cursor = crImageZoomIn);
+  Result := Assigned(FFullSizeView) and not FFullSizeNative and FZoomCursorAvailable and (FFullSizeView.Cursor = crImageZoomIn);
 end;
 
 procedure TFormSession.LoadPreview(Card: TPreviewCard; const Member: TGroupMember);
 var
   Info: TImageInfo;
-  MetricsText: string;
 begin
   Info := Member.Info;
   Card.Image.Picture.Assign(nil);
-  if Member.IsReference then
-    MetricsText := rsGroupReference
-  else
-    MetricsText := Format(rsComparisonMetricsFmt, [Member.Metrics.Distance, Member.Metrics.RGBError, Member.Metrics.Structural,
-      Member.Metrics.WorstStructural]);
-  Card.Caption.Caption := Format(rsPreviewCaptionFmt, [ExtractFileName(Info.FileName),
-    sLineBreak, Dimensions(Info), FileSizeText(Info.Bytes), DpiText(Info),
-    FormatDateTime(rsDateTimeFormat, Info.Modified), sLineBreak,
-    Member.QualityScore, Info.Quality.Sharpness, Info.Quality.Noise,
-    Info.Quality.BlockArtifacts, sLineBreak, MetricsText]);
+  Card.IdentityIcon.Visible := False;
+  Card.InfoText := Format(rsPreviewCaptionFmt,
+    [ExtractFileName(Info.FileName), sLineBreak, Dimensions(Info),
+     DpiText(Info), Member.QualityScore, sLineBreak,
+     FileSizeText(Info.Bytes), FormatDateTime(rsDateTimeFormat, Info.Modified)]);
+  Card.Caption.Caption := Card.InfoText;
   Card.Caption.Hint := Info.FileName + sLineBreak + QualityDetailsText(Member);
   Card.Image.Hint := Card.Caption.Hint;
   try
     LoadImagePreview(Info.FileName, Card.Image.Picture);
+    UpdatePreviewIdentityIcon(Card, FSelectedGroup, Card.MemberIndex);
   except
     on E: Exception do
     begin
@@ -3091,12 +3602,14 @@ begin
       Card.Caption.Hint := Info.FileName + sLineBreak + E.Message;
     end;
   end;
+  PositionPreviewIdentityIcon(Card);
 end;
 
 procedure TFormSession.LayoutPreviews;
 var
   Count, Cols, BestCols, Rows, Row, Col, Index, InRow: Integer;
-  Gap, AvailableWidth, AvailableHeight, CardWidth, CardHeight, CaptionHeight, ImageWidth, ImageHeight: Integer;
+  Gap, AvailableWidth, AvailableHeight, CardWidth, CardHeight, ImageWidth,
+    ImageHeight: Integer;
   Scale, Score, BestScore: Double;
   Info: TImageInfo;
 begin
@@ -3112,7 +3625,6 @@ begin
   begin
     Rows := (Count + Cols - 1) div Cols;
     CardHeight := (AvailableHeight - (Rows + 1) * Gap) div Rows;
-    CaptionHeight := EnsureRange(CardHeight div 3, MulDiv(44, CurrentPPI, 96), MulDiv(66, CurrentPPI, 96));
     Score := 0;
     Index := 0;
     for Row := 0 to Rows - 1 do
@@ -3123,7 +3635,7 @@ begin
       begin
         Info := FGroups[FSelectedGroup].Members[Index].Info;
         ImageWidth := Max(1, CardWidth - Gap * 2);
-        ImageHeight := Max(1, CardHeight - CaptionHeight - Gap * 2);
+        ImageHeight := Max(1, CardHeight - Gap * 2);
         Scale := Min(ImageWidth / Max(1, Info.Width), ImageHeight / Max(1, Info.Height));
         Score := Score + Info.Width * Scale * Info.Height * Scale;
         Inc(Index);
@@ -3138,7 +3650,6 @@ begin
 
   Rows := (Count + BestCols - 1) div BestCols;
   CardHeight := Max(1, (AvailableHeight - (Rows + 1) * Gap) div Rows);
-  CaptionHeight := EnsureRange(CardHeight div 3, MulDiv(44, CurrentPPI, 96), MulDiv(66, CurrentPPI, 96));
   Index := 0;
   for Row := 0 to Rows - 1 do
   begin
@@ -3146,8 +3657,8 @@ begin
     CardWidth := Max(1, (AvailableWidth - (InRow + 1) * Gap) div InRow);
     for Col := 0 to InRow - 1 do
     begin
-      FPreviewCards[Index].Caption.Height := CaptionHeight;
       FPreviewCards[Index].Panel.SetBounds(Gap + Col * (CardWidth + Gap), Gap + Row * (CardHeight + Gap), CardWidth, CardHeight);
+      PositionPreviewIdentityIcon(FPreviewCards[Index]);
       Inc(Index);
     end;
   end;
@@ -3161,16 +3672,7 @@ begin
   for I := 0 to FPreviewCards.Count - 1 do
   begin
     Selected := I = FSelectedMember;
-    if Selected then
-    begin
-      FPreviewCards[I].Panel.Selected := True;
-      FPreviewCards[I].Caption.Font.Style := [fsBold];
-    end
-    else
-    begin
-      FPreviewCards[I].Panel.Selected := False;
-      FPreviewCards[I].Caption.Font.Style := [];
-    end;
+    FPreviewCards[I].Panel.Selected := Selected;
   end;
 end;
 
@@ -3189,9 +3691,11 @@ var
   State: TSessionState;
   Selected: TList<string>;
   Pair: TPair<string, Boolean>;
+  Thresholds: TComparisonThresholds;
 begin
   State.Quality := FComparisonQuality;
-  State.PixelError := DefaultMaxRGBError;
+  Thresholds := ComparisonQualityToThresholds(FComparisonQuality);
+  State.PixelError := Thresholds.MaxRGBError;
   State.ScannedFiles := FScannedFileCount;
   State.Roots := PathsMemo.Lines.ToStringArray;
   State.Recursive := FRecursiveSearch;
@@ -3219,9 +3723,7 @@ begin
   if Assigned(FWorker) then
     raise EInvalidOperation.Create(rsStopScanBeforeLoading);
   State := LoadSession(FileName);
-  if (State.Quality < MinComparisonQuality) or
-    (State.Quality > MaxComparisonQuality) or
-    (State.ScannedFiles < 0) then
+  if (State.Quality < MinComparisonQuality) or (State.Quality > MaxComparisonQuality) or (State.ScannedFiles < 0) then
     raise EConvertError.Create(rsInvalidSavedCriteria);
   PathsMemo.Lines.BeginUpdate;
   try
@@ -3251,8 +3753,7 @@ begin
   if Assigned(ResultsTree.FocusedNode) then
     ShowNode(ResultsTree.FocusedNode);
   RefreshActionStates;
-  ResultsLabel.Caption := Format(rsSessionLoadedResultsFmt,
-    [VisibleGroupCount, VisibleFileCount]);
+  ResultsLabel.Caption := Format(rsSessionLoadedResultsFmt, [VisibleGroupCount, VisibleFileCount]);
   StatusProgress.Style := pbstNormal;
   SetProgressVisible(False);
   if FScannedFileCount > 0 then
@@ -3267,8 +3768,7 @@ begin
     StatusProgress.Position := 0;
     StatusProgress.Hint := rsSessionCountUnavailable;
   end;
-  SetStatusMessage(Format(rsSessionStatusFmt, [FScannedFileCount,
-    VisibleGroupCount, VisibleFileCount]));
+  SetStatusMessage(Format(rsSessionStatusFmt, [FScannedFileCount, VisibleGroupCount, VisibleFileCount]));
   RefreshActionStates;
 end;
 
@@ -3318,8 +3818,7 @@ begin
     Exit(True);
   end;
 
-  DialogResult := MessageDlg(Format(rsSaveChangesPromptFmt, [Caption]),
-    mtConfirmation, [mbYes, mbNo, mbCancel], 0);
+  DialogResult := MessageDlg(Format(rsSaveChangesPromptFmt, [Caption]), mtConfirmation, [mbYes, mbNo, mbCancel], 0);
   case DialogResult of
     mrYes:
       begin
@@ -3336,8 +3835,7 @@ begin
         except
           on E: Exception do
           begin
-            MessageDlg(Format(rsSessionSaveErrorFmt,
-              [sLineBreak, E.Message]), mtError, [mbOK], 0);
+            MessageDlg(Format(rsSessionSaveErrorFmt, [sLineBreak, E.Message]), mtError, [mbOK], 0);
             Exit;
           end;
         end;
@@ -3406,11 +3904,9 @@ begin
     FSessionFileName := ExpandFileName(FileName);
     Caption := ExtractFileName(FSessionFileName);
     SetModified(False);
-    SetStatusMessage(Format(rsSessionLoadedFileFmt,
-      [FSessionFileName, FScannedFileCount]));
+    SetStatusMessage(Format(rsSessionLoadedFileFmt, [FSessionFileName, FScannedFileCount]));
     if Application.MainForm is TFormMain then
-      TFormMain(Application.MainForm).RegisterRecentSessionFile(
-        FSessionFileName);
+      TFormMain(Application.MainForm).RegisterRecentSessionFile(FSessionFileName);
   finally
     EndLongOperation;
   end;
@@ -3426,8 +3922,7 @@ begin
     SetModified(False);
     SetStatusMessage(Format(rsSessionSavedFmt, [FSessionFileName]));
     if Application.MainForm is TFormMain then
-      TFormMain(Application.MainForm).RegisterRecentSessionFile(
-        FSessionFileName);
+      TFormMain(Application.MainForm).RegisterRecentSessionFile(FSessionFileName);
   finally
     EndLongOperation;
   end;
@@ -3444,5 +3939,4 @@ begin
 end;
 
 end.
-
 

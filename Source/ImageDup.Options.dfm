@@ -40,10 +40,10 @@ object OptionsForm: TOptionsForm
       Height = 62
       Anchors = [akLeft, akTop, akRight]
       AutoSize = False
-      Caption = 
-        'Controls how closely images must resemble one another. Lower val' +
-        'ues find more variations; higher values accept only closer visua' +
-        'l matches.'
+      Caption =
+        'Controls hash, color, and structural matching together. Lower ' +
+        'values accept broader visual variations; higher values require ' +
+        'closer renderings.'
       WordWrap = True
     end
     object QualitySpin: TSpinEdit
@@ -51,10 +51,10 @@ object OptionsForm: TOptionsForm
       Top = 27
       Width = 72
       Height = 27
-      Hint = 
-        'Set perceptual matching strictness from 0 to 10. Higher values r' +
-        'equire images to be more visually similar; 10 is the strictest s' +
-        'etting.'
+      Hint =
+        'Set perceptual matching strictness from 0 to 10. Level 0 allows ' +
+        'broad changes in hash, color, and structure; level 10 accepts on' +
+        'ly very close renderings.'
       Anchors = [akTop, akRight]
       MaxValue = 10
       MinValue = 0

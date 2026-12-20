@@ -4473,6 +4473,7 @@ object FormSession: TFormSession
     Align = alTop
     BevelOuter = bvNone
     TabOrder = 0
+    ExplicitWidth = 1595
     DesignSize = (
       1597
       89)
@@ -4498,6 +4499,7 @@ object FormSession: TFormSession
       TabOrder = 0
       WordWrap = False
       OnChange = PathsMemoChange
+      ExplicitWidth = 1404
     end
     object BrowseButton: TButton
       Left = 1428
@@ -4512,6 +4514,7 @@ object FormSession: TFormSession
       ImageMargins.Top = 5
       Images = DataModuleResources.VirtualImageList32
       TabOrder = 1
+      ExplicitLeft = 1426
     end
   end
   object ResultsPanel: TPanel
@@ -4525,6 +4528,8 @@ object FormSession: TFormSession
     Padding.Left = 16
     Padding.Right = 16
     TabOrder = 1
+    ExplicitWidth = 1595
+    ExplicitHeight = 600
     object ResultsLabel: TLabel
       Left = 16
       Top = 0
@@ -4619,6 +4624,8 @@ object FormSession: TFormSession
     ParentFont = False
     TabOrder = 2
     OnResize = PreviewPanelResize
+    ExplicitTop = 735
+    ExplicitWidth = 1595
     object PreviewScroll: TScrollBox
       Left = 0
       Top = 0
@@ -4635,6 +4642,7 @@ object FormSession: TFormSession
       Color = clBtnFace
       ParentColor = False
       TabOrder = 0
+      ExplicitWidth = 1595
     end
   end
   object ToolBar: TToolBar
@@ -4655,6 +4663,7 @@ object FormSession: TFormSession
     List = True
     AllowTextButtons = True
     TabOrder = 3
+    ExplicitWidth = 1595
     object ToolButtonNewSession: TToolButton
       Left = 0
       Top = 0
@@ -4884,6 +4893,8 @@ object FormSession: TFormSession
         Style = psOwnerDraw
         Width = 280
       end>
+    ExplicitTop = 1097
+    ExplicitWidth = 1595
   end
   object StatusProgress: TProgressBar
     Left = 1416

@@ -21,8 +21,7 @@ type
   private
     FRoots: TArray<string>;
     FRecursive: Boolean;
-    FDistance: Integer;
-    FPixelError: Double;
+    FThresholds: TComparisonThresholds;
     FThreadCount: Integer;
     FLock: TObject;
     FPending: TList<TImageGroup>;
@@ -35,7 +34,7 @@ type
     procedure Execute; override;
   public
     constructor Create(const Roots: TArray<string>; Recursive: Boolean;
-      Distance: Integer; PixelError: Double; ThreadCount: Integer = 3);
+      const Thresholds: TComparisonThresholds; ThreadCount: Integer = 3);
     destructor Destroy; override;
     function Drain: TScanUpdate;
     property ThreadCount: Integer read FThreadCount;
@@ -210,14 +209,13 @@ begin
 end;
 
 constructor TImageScan.Create(const Roots: TArray<string>; Recursive: Boolean;
-  Distance: Integer; PixelError: Double; ThreadCount: Integer);
+  const Thresholds: TComparisonThresholds; ThreadCount: Integer);
 begin
   inherited Create(True);
   FreeOnTerminate := False;
   FRoots := Copy(Roots);
   FRecursive := Recursive;
-  FDistance := Distance;
-  FPixelError := PixelError;
+  FThresholds := Thresholds;
   FThreadCount := EnsureRange(ThreadCount, 1, 64);
   FLock := TObject.Create;
   FPending := TList<TImageGroup>.Create;
@@ -430,7 +428,7 @@ begin
         begin
           if Terminated then Break;
           if CompareSignatures(Entry.Signature, Entries[J].Signature,
-            FDistance, FPixelError, Metrics) then Accepted.Add(J, Metrics);
+            FThresholds, Metrics) then Accepted.Add(J, Metrics);
         end;
         if Terminated then Break;
         GroupId := Builder.Add(Entry.Info, Accepted);

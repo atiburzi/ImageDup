@@ -625,20 +625,6 @@
               </property>
             </properties>
           </item>
-          <item name="ImageDup_FormSession_rsComparisonMetricsFmt">
-            <properties>
-              <property>
-                <value>Distance %d | RGB %.4f | SSIM %.4f | minimum %.4f</value>
-                <translations>
-                  <translation language="de" status="proposed">Abstand %d | RGB %.4f | SSIM %.4f | Minimum %.4f</translation>
-                  <translation language="es" status="proposed">Distancia %d | RGB %.4f | SSIM %.4f | mínimo %.4f</translation>
-                  <translation language="fr" status="proposed">Distance %d | RVB %.4f | SSIM %.4f | minimum %.4f</translation>
-                  <translation language="pt" status="proposed">Distância %d | RGB %.4f | SSIM %.4f | mínimo %.4f</translation>
-                  <translation language="it" status="proposed">Distanza %d | RGB %.4f | SSIM %.4f | minimo %.4f</translation>
-                </translations>
-              </property>
-            </properties>
-          </item>
           <item name="ImageDup_FormSession_rsDateTimeFormat">
             <properties>
               <property status="skip">
@@ -772,6 +758,90 @@
               </property>
             </properties>
           </item>
+          <item name="ImageDup_FormSession_rsFullSizeFileDeselected">
+            <properties>
+              <property>
+                <value>Not selected</value>
+                <translations>
+                  <translation language="de" status="proposed">Nicht ausgewählt</translation>
+                  <translation language="es" status="proposed">No seleccionado</translation>
+                  <translation language="fr" status="proposed">Non sélectionné</translation>
+                  <translation language="pt" status="proposed">Não selecionado</translation>
+                  <translation language="it" status="proposed">Non selezionato</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
+          <item name="ImageDup_FormSession_rsFullSizeFileSelected">
+            <properties>
+              <property>
+                <value>Selected</value>
+                <translations>
+                  <translation language="de" status="proposed">Ausgewählt</translation>
+                  <translation language="es" status="proposed">Seleccionado</translation>
+                  <translation language="fr" status="proposed">Sélectionné</translation>
+                  <translation language="pt" status="proposed">Selecionado</translation>
+                  <translation language="it" status="proposed">Selezionato</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
+          <item name="ImageDup_FormSession_rsFullSizeIdentical">
+            <properties>
+              <property>
+                <value>Identical</value>
+                <translations>
+                  <translation language="de" status="proposed">Identisch</translation>
+                  <translation language="es" status="proposed">Idéntica</translation>
+                  <translation language="fr" status="proposed">Identique</translation>
+                  <translation language="pt" status="proposed">Idêntica</translation>
+                  <translation language="it" status="proposed">Identica</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
+          <item name="ImageDup_FormSession_rsFullSizePositionFmt">
+            <properties>
+              <property>
+                <value>Group %d | Photo %d of %d (%s)</value>
+                <translations>
+                  <translation language="de" status="proposed">Gruppe %d | Foto %d von %d (%s)</translation>
+                  <translation language="es" status="proposed">Grupo %d | Foto %d de %d (%s)</translation>
+                  <translation language="fr" status="proposed">Groupe %d | Photo %d sur %d (%s)</translation>
+                  <translation language="pt" status="proposed">Grupo %d | Foto %d de %d (%s)</translation>
+                  <translation language="it" status="proposed">Gruppo %d | Foto %d di %d (%s)</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
+          <item name="ImageDup_FormSession_rsFullSizeReference">
+            <properties>
+              <property>
+                <value>Reference</value>
+                <translations>
+                  <translation language="de" status="proposed">Referenz</translation>
+                  <translation language="es" status="proposed">Referencia</translation>
+                  <translation language="fr" status="proposed">Référence</translation>
+                  <translation language="pt" status="proposed">Referência</translation>
+                  <translation language="it" status="proposed">Riferimento</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
+          <item name="ImageDup_FormSession_rsFullSizeSimilar">
+            <properties>
+              <property>
+                <value>Similar</value>
+                <translations>
+                  <translation language="de" status="proposed">Ähnlich</translation>
+                  <translation language="es" status="proposed">Similar</translation>
+                  <translation language="fr" status="proposed">Similaire</translation>
+                  <translation language="pt" status="proposed">Semelhante</translation>
+                  <translation language="it" status="proposed">Simile</translation>
+                </translations>
+              </property>
+            </properties>
+          </item>
           <item name="ImageDup_FormSession_rsGiBNumberFormat">
             <properties>
               <property status="skip">
@@ -803,20 +873,6 @@
                   <translation language="fr" status="proposed">Chaque groupe conserve au moins un fichier non sélectionné.</translation>
                   <translation language="pt" status="proposed">Cada grupo mantém, pelo menos, um ficheiro não selecionado.</translation>
                   <translation language="it" status="proposed">Ogni gruppo conserva almeno un file non selezionato.</translation>
-                </translations>
-              </property>
-            </properties>
-          </item>
-          <item name="ImageDup_FormSession_rsGroupReference">
-            <properties>
-              <property>
-                <value>Group reference</value>
-                <translations>
-                  <translation language="de" status="proposed">Gruppenreferenz</translation>
-                  <translation language="es" status="proposed">Referencia del grupo</translation>
-                  <translation language="fr" status="proposed">Référence du groupe</translation>
-                  <translation language="pt" status="proposed">Referência do grupo</translation>
-                  <translation language="it" status="proposed">Riferimento al gruppo</translation>
                 </translations>
               </property>
             </properties>
@@ -1020,13 +1076,13 @@
           <item name="ImageDup_FormSession_rsPreviewCaptionFmt">
             <properties>
               <property>
-                <value>%s%s%s px | %s | %s | %s%sQuality %.1f/100 | sharpness %.3f | noise %.3f | artifacts %.3f%s%s</value>
+                <value>%s%s%s px | %s | Quality %.1f/100%s%s | %s</value>
                 <translations>
-                  <translation language="de" status="proposed">%s%s%s px | %s | %s | %s%sQualität %.1f/100 | Schärfe %.3f | Rauschen %.3f | Artefakte %.3f%s%s</translation>
-                  <translation language="es" status="proposed">%s%s%s px | %s | %s | %s%sCalidad %.1f/100 | nitidez %.3f | ruido %.3f | artefactos %.3f%s%s</translation>
-                  <translation language="fr" status="proposed">%s%s%s px | %s | %s | %s%sQualité %.1f/100 | netteté %.3f | bruit %.3f | artefacts %.3f%s%s</translation>
-                  <translation language="pt" status="proposed">%s%s%s px | %s | %s | %s%sQualidade %.1f/100 | nitidez %.3f | ruído %.3f | artefactos %.3f%s%s</translation>
-                  <translation language="it" status="proposed">%s%s%s px | %s | %s | %s%sQualità %.1f/100 | nitidezza %.3f | rumore %.3f | artefatti %.3f%s%s</translation>
+                  <translation language="de" status="proposed">%s%s%s px | %s | Qualität %.1f/100%s%s | %s</translation>
+                  <translation language="es" status="proposed">%s%s%s px | %s | Calidad %.1f/100%s%s | %s</translation>
+                  <translation language="fr" status="proposed">%s%s%s px | %s | Qualité %.1f/100%s%s | %s</translation>
+                  <translation language="pt" status="proposed">%s%s%s px | %s | Qualidade %.1f/100%s%s | %s</translation>
+                  <translation language="it" status="proposed">%s%s%s px | %s | Qualità %.1f/100%s%s | %s</translation>
                 </translations>
               </property>
             </properties>

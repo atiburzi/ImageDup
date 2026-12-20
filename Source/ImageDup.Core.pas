@@ -48,8 +48,19 @@ type
     RGBError, Structural, WorstStructural, WorstRGB: Double;
   end;
 
+  TComparisonThresholds = record
+    MaxDistance: Integer;
+    MaxRGBError: Double;
+    MinStructuralSimilarity: Double;
+    MinLocalSimilarity: Double;
+    MaxLocalRGBError: Double;
+  end;
+
 function CompareSignatures(const A, B: TImageSignature; MaxDistance: Integer;
-  MaxRGBError: Double; out Metrics: TComparison): Boolean;
+  MaxRGBError: Double; out Metrics: TComparison): Boolean; overload;
+function CompareSignatures(const A, B: TImageSignature;
+  const Thresholds: TComparisonThresholds;
+  out Metrics: TComparison): Boolean; overload;
 procedure StructuralMetrics(const A, B: TImageSignature; out Metrics: TComparison);
 function SignatureFromGraphic(Graphic: TGraphic): TImageSignature;
 function IsSupportedImageFile(const FileName: string): Boolean;
@@ -60,6 +71,7 @@ function LoadSignature(const FileName: string; out Width, Height: Integer;
   out DpiX, DpiY: Double): TImageSignature; overload;
 function HashDistance(A, B: UInt64): Integer;
 function ComparisonQualityToDistance(Quality: Integer): Integer;
+function ComparisonQualityToThresholds(Quality: Integer): TComparisonThresholds;
 function DistanceToComparisonQuality(Distance: Integer): Integer;
 function PixelError(const A, B: TImageSignature): Double;
 function ChromaSubsamplingText(Value: TChromaSubsampling): string;
@@ -110,6 +122,52 @@ begin
     MaxComparisonQuality);
   Result := ((MaxComparisonQuality - Quality) * MaxHashDistance +
     MaxComparisonQuality div 2) div MaxComparisonQuality;
+end;
+
+function ComparisonQualityToThresholds(
+  Quality: Integer): TComparisonThresholds;
+const
+  // Quality 8 preserves the thresholds used by earlier releases. Quality 0
+  // deliberately allows broad perceptual variants; quality 10 is intended
+  // for very close renderings whose decoded pixels may still differ slightly.
+  LooseMaxRGBError = 0.30;
+  LooseMinStructuralSimilarity = 0.65;
+  LooseMinLocalSimilarity = -0.10;
+  LooseMaxLocalRGBError = 0.55;
+  StrictMaxRGBError = 0.025;
+  StrictMinStructuralSimilarity = 0.995;
+  StrictMinLocalSimilarity = 0.95;
+  StrictMaxLocalRGBError = 0.06;
+var
+  Factor: Double;
+begin
+  Quality := EnsureRange(Quality, MinComparisonQuality,
+    MaxComparisonQuality);
+  Result.MaxDistance := ComparisonQualityToDistance(Quality);
+  if Quality <= 8 then
+  begin
+    Factor := Quality / 8;
+    Result.MaxRGBError := LooseMaxRGBError +
+      (DefaultMaxRGBError - LooseMaxRGBError) * Factor;
+    Result.MinStructuralSimilarity := LooseMinStructuralSimilarity +
+      (MinStructuralSimilarity - LooseMinStructuralSimilarity) * Factor;
+    Result.MinLocalSimilarity := LooseMinLocalSimilarity +
+      (MinLocalSimilarity - LooseMinLocalSimilarity) * Factor;
+    Result.MaxLocalRGBError := LooseMaxLocalRGBError +
+      (MaxLocalRGBError - LooseMaxLocalRGBError) * Factor;
+  end
+  else
+  begin
+    Factor := (Quality - 8) / 2;
+    Result.MaxRGBError := DefaultMaxRGBError +
+      (StrictMaxRGBError - DefaultMaxRGBError) * Factor;
+    Result.MinStructuralSimilarity := MinStructuralSimilarity +
+      (StrictMinStructuralSimilarity - MinStructuralSimilarity) * Factor;
+    Result.MinLocalSimilarity := MinLocalSimilarity +
+      (StrictMinLocalSimilarity - MinLocalSimilarity) * Factor;
+    Result.MaxLocalRGBError := MaxLocalRGBError +
+      (StrictMaxLocalRGBError - MaxLocalRGBError) * Factor;
+  end;
 end;
 
 function DistanceToComparisonQuality(Distance: Integer): Integer;
@@ -768,17 +826,31 @@ end;
 
 function CompareSignatures(const A, B: TImageSignature; MaxDistance: Integer;
   MaxRGBError: Double; out Metrics: TComparison): Boolean;
+var
+  Thresholds: TComparisonThresholds;
+begin
+  Thresholds.MaxDistance := MaxDistance;
+  Thresholds.MaxRGBError := MaxRGBError;
+  Thresholds.MinStructuralSimilarity := MinStructuralSimilarity;
+  Thresholds.MinLocalSimilarity := MinLocalSimilarity;
+  Thresholds.MaxLocalRGBError := MaxLocalRGBError;
+  Result := CompareSignatures(A, B, Thresholds, Metrics);
+end;
+
+function CompareSignatures(const A, B: TImageSignature;
+  const Thresholds: TComparisonThresholds;
+  out Metrics: TComparison): Boolean;
 begin
   Metrics := Default(TComparison);
   Metrics.Distance := HashDistance(A.Hash, B.Hash);
   Result := False;
-  if Metrics.Distance > MaxDistance then Exit;
-  if PixelError(A, B) > MaxRGBError then Exit;
+  if Metrics.Distance > Thresholds.MaxDistance then Exit;
+  if PixelError(A, B) > Thresholds.MaxRGBError then Exit;
   StructuralMetrics(A, B, Metrics);
-  Result := (Metrics.RGBError <= MaxRGBError) and
-    (Metrics.Structural >= MinStructuralSimilarity) and
-    (Metrics.WorstStructural >= MinLocalSimilarity) and
-    (Metrics.WorstRGB <= MaxLocalRGBError);
+  Result := (Metrics.RGBError <= Thresholds.MaxRGBError) and
+    (Metrics.Structural >= Thresholds.MinStructuralSimilarity) and
+    (Metrics.WorstStructural >= Thresholds.MinLocalSimilarity) and
+    (Metrics.WorstRGB <= Thresholds.MaxLocalRGBError);
 end;
 
 procedure InitializeCoreTables;
